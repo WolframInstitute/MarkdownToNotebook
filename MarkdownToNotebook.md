@@ -9,6 +9,7 @@ Categories: [Notebook Documents & Presentation]
 SeeAlso: [ResourceFunction, ResourceObject, CreateNotebook, DefineResourceFunction]
 Links: ["[Wolfram/AccessibleColors - an example paclet authored entirely in markdown](https://resources.wolframcloud.com/PacletRepository/resources/Wolfram/AccessibleColors/)", "[Source on GitHub](https://github.com/WolframInstitute/MarkdownToNotebook)", "[YAML front matter - the frontmatter convention](https://jekyllrb.com/docs/front-matter/)", "[Quarto cell options - the #| option syntax](https://quarto.org/docs/computations/execution-options.html)", "[CommonMark - the base markdown spec](https://commonmark.org/)"]
 EntrySymbol: MarkdownToNotebook
+SubmissionNotes: "LaTeX and Mermaid use the Wolfram/Parser paclet from the Wolfram Paclet Repository. On first use the converter tries the available parser, then the Paclet Repository if needed. With Parser unavailable, TeX uses the built-in importer and Mermaid calls remain unevaluated."
 ---
 
 This document is the source of truth for the resource function it describes.
@@ -41,17 +42,21 @@ the implementation inline:
 - `NotebookTemplate` produces a Wolfram *template notebook* - what [CreateNotebook]()["Template"] opens and [GenerateDocument]() fills - with the template tagging and the authoring toolbar. Its code cells are never evaluated at conversion time. A slot is written as ordinary code, `TemplateSlot["name"]` or `TemplateSlot["name", default]` (an integer name is positional), inline in prose or inside a code cell, and `TemplateExpression[expr]` is evaluated when the document is generated; both become the framework's slot boxes. A `Slots:` frontmatter mapping - indented `name: default` lines of Wolfram Language - declares a default once for every occurrence of that slot (an inline default still wins), and with every slot defaulted the toolbar's *Generate* fills the template as converted. The cell option `#| behavior: ExcludeCell` (or the same `<!-- #| ... -->` directive before a paragraph or heading) drops that cell - on a heading, its whole group - from the generated document.
 - The *frontmatter* is a YAML-style `key: value` header fenced by `---` lines at the very top of the document - the [front matter](https://jekyllrb.com/docs/front-matter/) convention static-site generators use - carrying the resource metadata. Its keys mirror the chosen template's slots (`Name`, `Description`, `Keywords`, `Categories`, `ContributedBy`, `SeeAlso`, `Links`, and so on), so the author fills metadata, never cell styles.
 - The optional second argument selects the result: omitted (or `"Notebook"`) returns the [Notebook](), `"Association"` returns the parsed structure, a `.nb` file name writes the notebook, and a `.md` file name writes a *markdown twin* - the same document with every evaluated output rasterized to an image beside it.
-- The function takes six options:
+- The following options can be given:
 
-| Option | Default | |
+| | | |
 |---|---|---|
-| `"Evaluate"` | `True` | evaluate the example cells and keep their output; `False` leaves them as input only, which a self-referential document passes to convert its own source without re-running its own examples |
-| `"PreserveSource"` | `False` | with `True`, stamps the original markdown source into the produced notebook's `TaggingRules` (under the `"MarkdownToNotebook"` key, as `<\|"Source" -> ..., "Template" -> ...\|>`) so the `.nb` is self-contained: rendered view + the source it came from in one file, useful for tooling that wants the source side-loaded. The default is `False` so the notebook is a strictly-rendered artifact and any post-conversion edit to the cells shows up faithfully when [NotebookToMarkdown]() walks it back to markdown - the right semantics for diffing the edited `.nb` against the `.md` it was built from. [NotebookToMarkdown]() does NOT read this stash by design |
-| `"LightDark"` | `Automatic` | the appearance the evaluated outputs (and the markdown twin's rasterized images) are rendered in: `"Light"` or `"Dark"`. `Automatic` keeps the ambient `$lightDark` setting (default light) |
-| `"EvaluateSeparator"` | `Automatic` | where the per-document evaluation context is reset while the example cells run in sequence - see the section below. The host session's `Global`` context is never touched |
-| `"Evaluator"` | `Automatic` | the evaluator of the example cells. `Automatic` evaluates them in this kernel; an [Association]() evaluates them elsewhere, on a kernel the caller runs: its `"Evaluate"` function, given a cell's code and options, gives `<\|"outs" -> {boxes, ...}, "msgs" -> {text, ...}, "prints" -> {cell, ...}, "cells" -> {cell, ...}\|>`, the outputs of the cell's statements as boxes, in the order the statements made them. Its optional `"Start"` is given the page's context path before the first cell, to load there the packages this kernel would load for the page, which this kernel then leaves unloaded; `"Baseline"` is called where the setup's bindings are kept, and `"Reset"` at each reset after them. Its `"Identity"` names the kernel in the cache of example outputs, so that each kernel's outputs are kept apart |
-| `"MathFont"` | `None` | the font family LaTeX math is typeset in. `None` (like `""` and `Automatic`) keeps the front end's native math font, which is deterministic across machines; a family name such as `"Latin Modern Math"` forces the Computer-Modern look |
-| `"UseCache"` | `True` | reuse cached example outputs from the persistent store described below. `False` re-evaluates every example cell in the document, ignoring what is stored |
+| `"Evaluate"` | `True` | evaluate example cells and include their outputs |
+| `"PreserveSource"` | `False` | store the original Markdown in the notebook's `TaggingRules` |
+| `"LightDark"` | `Automatic` | render outputs in `"Light"`, `"Dark"`, or the current theme |
+| `"EvaluateSeparator"` | `Automatic` | choose where the example evaluation context resets |
+| `"Evaluator"` | `Automatic` | evaluate in the current kernel or use a supplied evaluator association |
+| `"MathFont"` | `None` | use the native math font or a named font family |
+| `"UseCache"` | `True` | reuse saved example outputs |
+| `"PartialEvaluation"` | `Automatic` | control how much of a partially cached document reevaluates |
+
+- With `"PreserveSource" -> True`, `TaggingRules["MarkdownToNotebook"]` records the source and template. [NotebookToMarkdown]() reads the notebook cells so that edits appear in its Markdown output.
+- An `"Evaluator"` association provides an `"Evaluate"` function that takes a cell's code and options and returns its output boxes, messages, printed cells, and produced cells. It can also supply `"Start"`, `"Baseline"`, and `"Reset"` callbacks and an `"Identity"` for the example cache.
 
 - A `Flag` frontmatter key flags the whole document and a code cell's `#| flag:` option flags that cell, with one of the documentation build's flags - `Future`, `Excised`, `Obsolete`, `Temporary`, `Preview`, or `Internal` - the front end's Futurize / Excise toolbar buttons, written as the build's banner cell.
 - LaTeX math is typeset by the [Wolfram/Parser](https://resources.wolframcloud.com/PacletRepository/resources/Wolfram/Parser/) paclet. If it is not already installed, the first call that needs it installs it from the Paclet Repository, which requires network access; install it yourself beforehand to avoid that. When it cannot be reached the function issues `MarkdownToNotebook::noparser` once per session and falls back to `ImportString[..., "TeX"]`, which handles plain math but mis-decodes non-ASCII characters.
@@ -81,17 +86,17 @@ Individual code cells carry their own options as `#|` comment lines at the top o
 
 ## Usage
 
-`MarkdownToNotebook[source]` converts a literate-markdown *source* into a Wolfram notebook and returns the [Notebook]() expression.
+<code>[MarkdownToNotebook]()[*source*]</code> converts literate Markdown in *source* to a [Notebook]() expression.
 
-`MarkdownToNotebook[source, "Association"]` returns the parsed structure as an [Association]() instead of the notebook.
+<code>[MarkdownToNotebook]()[*source*, "Association"]</code> returns the parsed structure and notebook in an [Association]().
 
-`MarkdownToNotebook[source, "file.nb"]` writes the notebook to the `.nb` *file* and returns the file.
+<code>[MarkdownToNotebook]()[*source*, "file.nb"]</code> writes the notebook to a file and returns its path.
 
-`MarkdownToNotebook[source, "file.md"]` writes a markdown twin of the document, with each evaluated output rasterized to an image beside it, and returns the file.
+<code>[MarkdownToNotebook]()[*source*, "file.md"]</code> writes a Markdown copy with images of the evaluated outputs and returns its path.
 
 ## Basic Examples
 
-Convert a markdown string into a notebook. The result is the explicit [Notebook]() expression:
+Convert a Markdown string to a [Notebook]() expression:
 
 ```wl
 MarkdownToNotebook["# Title\n\nA paragraph.\n\n## Section\n\nMore text."]
@@ -99,7 +104,7 @@ MarkdownToNotebook["# Title\n\nA paragraph.\n\n## Section\n\nMore text."]
 
 ---
 
-A whole notebook has no faithful inline form, so to show the produced notebook rendered in the documentation, the cell whose output is the notebook carries the `#| screenshot: true` option - which rasterizes the notebook to an image - and pairs it with `#| tear: N` to crop the image to the top `N` points with a torn-paper edge. Here both options sit *inside the markdown source* on a cell whose output is a literal [Notebook]() expression, so the syntax is visible alongside the rendered effect:
+Render a preview of a converted notebook:
 
 ```wl
 #| screenshot: true
@@ -108,7 +113,7 @@ MarkdownToNotebook["## Headline\n\n```wl\n#| screenshot: true\n#| tear: 100\nNot
 
 ---
 
-Prose formatting, inline code, and lists all carry through:
+Convert a paragraph with emphasis and a bulleted list:
 
 ```wl
 #| screenshot: true
@@ -207,7 +212,7 @@ MarkdownToNotebook["## Reparsed\n\n```wl\nx + y\n```\n\n## Box literal\n\n```wl\
 
 ### Inlining a file
 
-A code cell whose first line is `#| file: path` is replaced by the contents of that local file or URL, resolved relative to the source - the mechanism the Definition section above uses to pull in `MarkdownToNotebook.wl`. Here a snippet written to disk is inlined and evaluated:
+A code cell whose first line is `#| file: path` is replaced by the contents of that local file or URL, resolved relative to the source - the mechanism the Definition section uses to include the implementation. Here a snippet written to disk is inlined and evaluated:
 
 ```wl
 #| screenshot: true
@@ -220,14 +225,22 @@ A markdown image `![alt](path)` inlines an image - a local file or URL, resolved
 
 ![MarkdownToNotebook: markdown in, a notebook out](docs/images/headline.png "ExampleImage")
 
-The title defaults to `Output`; the special title `"papertear"` keeps `Output` and adds the front end's Convert To > Paper Tear cell effect for a torn-screenshot look (the same effect a code cell's `#| tear:` option gives its output, used under Applications below).
+The title defaults to `Output`. The special title `"papertear"` keeps `Output` and adds the front end's Convert To > Paper Tear cell effect for a torn-screenshot look (the same effect a code cell's `#| tear:` option gives its output, used under Applications below).
 
 ### Returning a notebook, an association, or a file
 
-Omitted (or `"Notebook"`) returns the [Notebook](); `"Association"` returns the parsed structure for inspection; any other string writes the notebook to that file and returns it. The whole association exposes the notebook, the metadata, the section list, and the chosen template:
+Omitted (or `"Notebook"`) returns the [Notebook](); `"Association"` returns the parsed structure for inspection; any other string writes the notebook to that file and returns it. Inspect the notebook, metadata, sections, and template returned for a short source:
 
 ```wl
 MarkdownToNotebook["---\nName: Demo\nKeywords: [alpha, beta]\n---\n# Demo", "Association"]
+```
+
+---
+
+Write a Wolfram notebook in a new temporary directory:
+
+```wl
+MarkdownToNotebook["# Squares\n\n```wl\nRange[5]^2\n```", FileNameJoin[{CreateDirectory[], "squares.nb"}]]
 ```
 
 ### Writing a markdown twin
@@ -452,21 +465,51 @@ A string that is neither a URL nor an existing file is treated as raw markdown, 
 MarkdownToNotebook["nonexistent.md", "Association"]["Sections"]
 ```
 
+- Markdown can contain executable Wolfram Language cells. To preview an unfamiliar document, use `"Evaluate" -> False` to skip evaluation of its example cells.
+
 ## Neat Examples
 
-A whole [Function Repository](https://resources.wolframcloud.com/FunctionRepository/) submission fits in one string: frontmatter picks the template and carries the metadata, `## Definition` is the implementation, and `## Usage` and `## Basic Examples` fill the documentation slots - so the document *is* the resource, and converting it yields the publishable notebook:
+Build a small resource definition notebook with metadata, a definition, usage, and an example:
 
 ```wl
 #| screenshot: true
 #| tear: 220
-MarkdownToNotebook["---\nTemplate: FunctionResource\nName: Greet\nDescription: Greet someone by name\n---\n\n## Definition\n\n```wl\nGreet[name_String] := \"Hello, \" <> name\n```\n\n## Usage\n\nGreet[*name*] returns a greeting for *name*.\n\n## Basic Examples\n\n```wl\nGreet[\"world\"]\n```"]
+MarkdownToNotebook["---\nTemplate: FunctionResource\nName: Greet\nDescription: Greet someone by name\nCategories: [Strings & Text]\n---\n\n## Definition\n\n```wl\nGreet[name_String] := \"Hello, \" <> name\n```\n\n## Usage\n\nGreet[*name*] returns a greeting for *name*.\n\n## Basic Examples\n\n```wl\nGreet[\"world\"]\n```"]
 ```
 
-Because this very document is itself such a literate source - its `## Definition` inlines `MarkdownToNotebook.wl` and its frontmatter is the resource metadata - running the function on it reproduces this definition notebook, so the function publishes itself.
+## Author Notes
+
+Nikolay Murzin supervises the implementation and documentation. Claude (Anthropic) assisted with the converter and its examples. OpenAI GPT-6.2-Sol assisted with the options-table formatting, example review, and submission checks.
 
 ## Tests
 
 Each `wl` cell in this section is an explicit `VerificationTest[code, expected, TestID -> …]` expression that becomes one Input cell in the resource's `VerificationTests` slot (the docked *Run Tests* button evaluates them). These are the regressions the converter has hit; `tests.wls` in the repo runs the same cells out-of-band by parsing this section, so the in-notebook button and the CI script run the same assertions from a single source.
+
+The native resource options grid uses the same cell and box structure as the notebook toolbar:
+
+```wl
+VerificationTest[
+    With[{nb = MarkdownToNotebook[
+        "---\nTemplate: FunctionResource\nName: Demo\n---\n\n## Details & Options\n\n| | | |\n|---|---|---|\n| `\"Evaluate\"` | `True` | evaluate examples |",
+        "Evaluate" -> False]},
+        Cases[nb, Cell[BoxData[GridBox[rows_]], "TableNotes", ___] :> Dimensions[rows], Infinity]],
+    {{1, 3}},
+    TestID -> "headerless resource options use the docked three-column table structure"
+]
+```
+
+A notebook export reports failure when the requested path is an existing directory:
+
+```wl
+VerificationTest[
+    With[{dir = CreateDirectory[]},
+        WithCleanup[
+            Quiet[MarkdownToNotebook["# Demo", dir, "Evaluate" -> False]],
+            DeleteDirectory[dir]]],
+    $Failed,
+    TestID -> "a failed notebook export never reports an output file"
+]
+```
 
 Basic conversion returns a `Notebook` expression:
 

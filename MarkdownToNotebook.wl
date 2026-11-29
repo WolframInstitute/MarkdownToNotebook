@@ -2220,11 +2220,11 @@ cellTagList[v_] := DeleteCases[StringTrim /@ StringSplit[ToString[v], ","], ""]
 
 (* The "LastAnnotator" name baked into the annotation chrome. DocumentationTools'
    AnnotationCell[] uses $AuthorUserName - the FrontEnd "AuthorUserName" interface
-   setting, else $UserName. For a headless / cloud build we prefer $CloudAccountName
-   (the publishing account), falling back to $UserName when not cloud-connected.
+   setting, else $Username. For a headless / cloud build we prefer $CloudAccountName
+   (the publishing account), falling back to $Username when not cloud-connected.
    Resolved at build time, as DocumentationTools does, so the note records who
    generated it. *)
-annotatorName[] := With[{n = $CloudAccountName}, If[StringQ[n] && n =!= "", n, $UserName]]
+annotatorName[] := With[{n = $CloudAccountName}, If[StringQ[n] && n =!= "", n, $Username]]
 
 (* the Edit / annotator / Delete chrome DocumentationTools' AnnotationRemove /
    AnnotationSearch match against ($AnnotationCellPattern); rebuilt verbatim so a
@@ -4295,11 +4295,12 @@ decodeEntities[s_String] := StringReplace[s, {
 
 inlineTextData[text_String] := Block[{$inlineLinkBoxes = {}}, inlineTextDataCore[text]]
 
-inlineTextDataCore[text_String] := Module[{prep, stash},
-    stash = Function[box,
-        AppendTo[$inlineLinkBoxes, box];
-        "\:f8f5" <> IntegerString[Length[$inlineLinkBoxes]] <> "\:f8f6"
-    ];
+stashInlineBox[box_] := (
+    AppendTo[$inlineLinkBoxes, box];
+    "\:f8f5" <> IntegerString[Length[$inlineLinkBoxes]] <> "\:f8f6"
+)
+
+inlineTextDataCore[text_String] := Module[{prep},
     prep = StringReplace[text, {
         (* literal-content spans first: their inner text is verbatim and
            must survive the backslash mask / link extraction below
@@ -4309,18 +4310,18 @@ inlineTextDataCore[text_String] := Module[{prep, stash},
            leftmost match position, so a "<code>...</code>" starting at an
            earlier offset wins over a backslash mask that would otherwise
            fire deeper inside the span. *)
-        "<code>" ~~ inner : Shortest[__] ~~ "</code>" :> stash[codeInlineCell[inner]],
-        "``" ~~ c : Shortest[__] ~~ "``" :> stash[literalCodeInline[c]],
-        "`" ~~ c : Shortest[__] ~~ "`" :> stash[codeToInline[c]],
-        "$$" ~~ m : Shortest[Except["$"] ..] ~~ "$$" :> stash[mathInline[m]],
-        "$" ~~ m : Shortest[Except["$"] ..] ~~ "$" :> stash[mathInline[m]],
+        "<code>" ~~ inner : Shortest[__] ~~ "</code>" :> stashInlineBox[codeInlineCell[inner]],
+        "``" ~~ c : Shortest[__] ~~ "``" :> stashInlineBox[literalCodeInline[c]],
+        "`" ~~ c : Shortest[__] ~~ "`" :> stashInlineBox[codeToInline[c]],
+        "$$" ~~ m : Shortest[Except["$"] ..] ~~ "$$" :> stashInlineBox[mathInline[m]],
+        "$" ~~ m : Shortest[Except["$"] ..] ~~ "$" :> stashInlineBox[mathInline[m]],
         (* mask "\[" / "\!" so neither triggers the link / image patterns;
            any other "\X" escape passes through here and is handled by the
            normal punctuation-escape rule in the main split. *)
         "\\" ~~ c : ("[" | "!") :> "\:f8fb" <> c,
         (* image (leading "!") matched before link, same as the original
            single-pass order. *)
-        "![" ~~ a : Shortest[Except["]"] ...] ~~ "](" ~~ u : Shortest[Except[")"] ..] ~~ ")" :> stash[inlineImage[a, u]],
+        "![" ~~ a : Shortest[Except["]"] ...] ~~ "](" ~~ u : Shortest[Except[")"] ..] ~~ ")" :> stashInlineBox[inlineImage[a, u]],
         (* allow an empty URL "[`Symbol`]()" - the pandoc / GitHub-renderable
            inferred form (an empty link is at least a recognisable link element in
            markdown viewers); linkInline routes it to linkInferred. The bare
@@ -4328,7 +4329,7 @@ inlineTextDataCore[text_String] := Module[{prep, stash},
            markdown semantics ("[X]" alone is literal bracketed text) and avoids
            surprising linkifying of expressions like "[`Import`]["doc.md"]" where
            the author wanted only inline code. *)
-        RegularExpression[$linkLabelRegex <> "\\(([^)]*)\\)"] :> stash[linkInline["$1", "$3"]]
+        RegularExpression[$linkLabelRegex <> "\\(([^)]*)\\)"] :> stashInlineBox[linkInline["$1", "$3"]]
     }];
     Replace[
         (* underscore emphasis runs last, on the plain-text runs the main split leaves
@@ -4449,13 +4450,17 @@ tableItemSize[ncol_Integer] := GridBoxItemSize -> {"Columns" -> Map[Scaled,
 tableHeaderRows[header_List, row_] := If[AllTrue[header, StringTrim[#] === "" &], {}, {row}]
 
 tableCell[block_] := Block[{ncol = Length[block["Header"]], modStyle = tableModStyleFor[Length[block["Header"]]], rows},
-    If[modStyle =!= None,
+    (* The resource toolbar's three-column table leaves the layout to TableNotes. *)
+    Which[
+        resourceTemplateQ[] && ncol === 3 && AllTrue[block["Header"], StringTrim[#] === "" &],
+        Cell[BoxData[GridBox[tableGridRow[#, ncol] & /@ block["Rows"]]], "TableNotes"],
+        modStyle =!= None,
         rows = Join[
             tableHeaderRows[block["Header"], tableModRow[block["Header"], ncol, FontWeight -> Bold]],
             tableModRow[#, ncol] & /@ block["Rows"]
         ];
-        Cell[BoxData[GridBox[rows]], modStyle]
-        ,
+        Cell[BoxData[GridBox[rows]], modStyle],
+        True,
         rows = Join[
             tableHeaderRows[block["Header"], tableGridRow[block["Header"], ncol, FontWeight -> Bold]],
             tableGridRow[#, ncol] & /@ block["Rows"]
@@ -5383,7 +5388,7 @@ essayNotebook[data_] := Block[{meta = data["meta"], counter = 0, header, body},
     header = essayHeaderCells[meta];
     body = Catenate @ MapIndexed[
         Function[{block, ix},
-            Block[{type = block["Type"], text, captionStyle},
+            Block[{type = block["Type"], text},
                 Switch[type,
                     "Heading", {Cell[headingText[block["Text"]], Lookup[$headingStyleMap, block["Level"], "Subsubsection"]]},
                     "Prose", text = block["Text"];
@@ -6844,19 +6849,21 @@ deterministicUUID[n_Integer] := StringInsert[
 (* The ids in keep stay as they are: a comment cell placed from its "#| comment:" directive
    keeps the ExpressionUUIDs it was read with (its own and its inline cells'), like the
    rest of that cell. *)
-deterministicUUIDText[txt_String, keep_List : {}] := Module[{i = 0},
+deterministicUUIDText[txt_String, keep_List : {}] := Block[{i = 0},
     StringReplace[txt,
         pre : ("ExpressionUUID" ~~ WhitespaceCharacter ... ~~ "->" ~~ WhitespaceCharacter ... ~~ "\"") ~~
             u : (Except["\""] ..) ~~ "\"" :> (pre <> If[MemberQ[keep, u], u, deterministicUUID[i++]] <> "\"")]]
 
-exportDeterministicNB[spec_, nb_] := (
-    Export[spec, nb, "NB"];
-    Export[spec,
-        deterministicUUIDText[Import[spec, "Text", CharacterEncoding -> "UTF-8"],
+exportDeterministicNB[spec_, nb_] := Module[{text},
+    If[! StringQ[Export[spec, nb, "NB"]], Return[$Failed, Module]];
+    text = Import[spec, "Text", CharacterEncoding -> "UTF-8"];
+    If[! StringQ[text], Return[$Failed, Module]];
+    Replace[
+        Export[spec, deterministicUUIDText[text,
             Cases[Cases[nb, Cell[_, "ReviewerComment" | "AuthorComment" | "Comment", ___], Infinity],
-                (ExpressionUUID -> u_String) :> u, Infinity]],
-        "Text", CharacterEncoding -> "UTF-8"];
-    spec)
+                (ExpressionUUID -> u_String) :> u, Infinity]], "Text", CharacterEncoding -> "UTF-8"],
+        _String :> spec]
+]
 
 (* === markdown-out: a rendered markdown twin ===
    MarkdownToNotebook[source, "out.md"] re-serializes the document to markdown but
