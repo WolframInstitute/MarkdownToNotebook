@@ -1048,6 +1048,45 @@ VerificationTest[
 ]
 ```
 
+Bare `RelatedTutorials` entries use the linked tutorial's `Title` from the local Markdown source. An explicit `[Label](Name)` supplies the label, and a bare name without a source title is shown as written.
+
+```wl
+VerificationTest[
+    Module[{root = CreateDirectory[], writePage, links, input, captions},
+        WithCleanup[
+            writePage[folder_List, template_String, name_String, frontMatter_String, body_String] := With[
+                {dir = FileNameJoin[Join[{root}, folder]]},
+                If[! DirectoryQ[dir], CreateDirectory[dir, CreateIntermediateDirectories -> True]];
+                Export[FileNameJoin[{dir, name <> ".md"}],
+                    "---\nTemplate: " <> template <> "\nName: " <> name <>
+                    "\nContext: Pub`Pkg`\nPaclet: Pub/Pkg\n" <> frontMatter <> "---\n\n" <> body, "Text"]
+            ];
+            writePage[{"Tutorials", "History"}, "TechNote", "Replay", "Title: Action History, Replay, and Co-op\n", "Body."];
+            links = "RelatedTutorials: [Replay, UnknownNote, [Custom caption](Replay)]\n";
+            input = {
+                writePage[{"ReferencePages", "Symbols"}, "Symbol", "F", links, "## Usage\n\n`F[x]` returns x.\n"],
+                writePage[{"Guides"}, "Guide", "Hub", links, "## Functions\n\n- `F` returns x.\n"],
+                writePage[{"Tutorials"}, "TechNote", "Primer", links, "Body."]
+            };
+            captions[nb_] := Cases[
+                Cases[nb, Cell[c_, "Tutorials" | "GuideTutorial" | "RelatedTutorials", ___] :> c, Infinity],
+                (ButtonBox[label_String, ___, ButtonData -> uri_String, ___] |
+                    TemplateBox[{Cell[TextData[label_String]], uri_String}, "RefLinkPlain", ___]) :> {label, uri},
+                Infinity
+            ];
+            captions[MarkdownToNotebook[#, "Evaluate" -> False]] & /@ input,
+            DeleteDirectory[root, DeleteContents -> True]
+        ]
+    ],
+    ConstantArray[{
+        {"Action History, Replay, and Co-op", "paclet:Pub/Pkg/tutorial/Replay"},
+        {"UnknownNote", "paclet:Pub/Pkg/tutorial/UnknownNote"},
+        {"Custom caption", "paclet:Pub/Pkg/tutorial/Replay"}
+    }, 3],
+    TestID -> "RelatedTutorials resolves local titles across Symbols, Guides and Tutorials"
+]
+```
+
 Inside `## Functions`, a `---` separator becomes the palette's Delimiter - the thin `Cell["\t", "GuideDelimiter"]` rule that visually separates groups of related listings. Whether a listed symbol links to its paclet ref page or the **system** ref page (`paclet:ref/Sym`) is *inferred entirely from context* - no markup: a name that resolves to a `System`` built-in (and the paclet does not redefine) links to the system page with an italic label; a paclet symbol links to the paclet's own page. A bare ``` `TensorContract` ``` (a WL built-in) infers to `paclet:ref/TensorContract`, while `Foo` (not a built-in) stays on the paclet:
 
 ```wl
