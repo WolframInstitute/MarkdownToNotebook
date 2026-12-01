@@ -3300,24 +3300,23 @@ $docSourceDir = None
 splitCamelCase[s_String] := StringReplace[s, {
     RegularExpression["(?<=[a-z0-9])(?=[A-Z])"] -> " ",
     RegularExpression["(?<=[A-Z])(?=[A-Z][a-z])"] -> " "}]
-(* the frontmatter of <name>.md with Template: Guide in this document's source
-   directory, its parent, or a sibling directory (docs/Guides beside docs/Symbols),
-   or anywhere under the Guides directory of the nearest directory above that has one,
-   where a paclet keeps its guides by area (docs/en/Guides/NumberTheory) *)
-pacletGuideMeta[name_String] := If[ ! StringQ[$docSourceDir], Missing[],
+(* The matching page's frontmatter beside the source, or in the nearest
+   documentation tree's Guides or Tutorials directory, including its subdirectories. *)
+relatedPageMeta[name_String, kind_String, template_] := If[ ! StringQ[$docSourceDir], Missing[],
     SelectFirst[
-        Map[First @ extractFrontmatter[Quiet @ Import[#, "Text", CharacterEncoding -> "UTF-8"]] &,
-            Join[FileNames[name <> ".md", ParentDirectory[$docSourceDir], 2], guideTreeFiles[name, guidesDirectory[$docSourceDir]]]],
-        AssociationQ[#] && Lookup[#, "Template", ""] === "Guide" &, Missing[]]]
+        Map[First @ extractFrontmatter[Import[#, "Text", CharacterEncoding -> "UTF-8"]] &,
+            DeleteDuplicates[Join[FileNames[name <> ".md", ParentDirectory[$docSourceDir], 2],
+                docTreeFiles[name, docPageDirectory[$docSourceDir, kind]]]]],
+        AssociationQ[#] && MatchQ[Lookup[#, "Template", ""], template] &, Missing[]]]
 
-guideTreeFiles[name_String, guides_String] := FileNames[name <> ".md", guides, Infinity]
-guideTreeFiles[_, None] := {}
+docTreeFiles[name_String, dir_String] := FileNames[name <> ".md", dir, Infinity]
+docTreeFiles[_, None] := {}
 
-(* the Guides directory of the nearest directory at or above dir that has one, looking a few
-   levels up, as far as a documentation tree goes *)
-guidesDirectory[dir_String] := SelectFirst[
-    FileNameJoin[{#, "Guides"}] & /@ NestList[ParentDirectory, dir, 6],
+(* The page-kind directory of the nearest documentation tree around dir. *)
+docPageDirectory[dir_String, kind_String] := SelectFirst[
+    FileNameJoin[{#, kind /. $pageKinds}] & /@ NestList[ParentDirectory, dir, 6],
     DirectoryQ, None]
+pacletGuideMeta[name_String] := relatedPageMeta[name, "guide", "Guide"]
 systemGuideNotebook[name_String] := systemGuideNotebook[name] =
     With[{p = Quiet @ Documentation`ResolveLink["paclet:guide/" <> name]}, If[StringQ[p] && FileExistsQ[p], p, Missing[]]]
 systemGuideQ[name_String] := StringMatchQ[name, (LetterCharacter | DigitCharacter) ..] &&
@@ -3350,13 +3349,28 @@ guideEntry[entry_String, paclet_String] := Module[{e = StringTrim[entry], m},
     ]
 ]
 
-(* a guide's Related Guides / Tech Notes entry: a ButtonBox(Link) in TextData,
-   the form DocumentationBuild gives a GuideMoreAbout title and reads its link
-   lists from. The build makes it a RefLinkPlain in the entry's own style, which
-   a deploy links to the page. *)
-guideLinkContent[name_String, paclet_String, kind_String] := With[{
-    g = If[kind === "guide", guideEntry[name, paclet], {name, linkURI[name, paclet, kind]}]},
-    TextData[ButtonBox[First[g], BaseStyle -> "Link", ButtonData -> "paclet:" <> Last[g]]]]
+(* A RelatedTutorials entry takes its label from its source page's Title when
+   available. An explicit [Label](Name) supplies its own label. *)
+tutorialTitle[name_String] := Replace[relatedPageMeta[name, "tutorial", "TechNote" | "Overview"], {
+    meta_Association :> Replace[Lookup[meta, "Title", None], Except[_String?(StringTrim[#] =!= "" &)] -> name],
+    _ -> name
+}]
+
+tutorialEntry[entry_String, paclet_String] := Module[{bare = StringTrim[entry], label, name},
+    {label, name} = Replace[
+        StringCases[bare, StartOfString ~~ "[" ~~ l : Except["]"] .. ~~ "](" ~~
+            n : Except[")"] .. ~~ ")" ~~ EndOfString :> {l, StringTrim[n]}, 1],
+        {{} :> {tutorialTitle[bare], bare}, {link_} :> link}
+    ];
+    {label, If[StringStartsQ[name, "paclet:"], StringDrop[name, 7], linkURI[name, paclet, "tutorial"]]}
+]
+
+(* A ButtonBox(Link) directly in TextData gives DocumentationBuild its link
+   list for Related Guides and Tech Notes, including Symbol-page Tutorials
+   cells. The build makes it a RefLinkPlain in the entry's own style. *)
+relatedLinkContent[name_String, paclet_String, kind_String] := With[{
+    link = If[kind === "guide", guideEntry[name, paclet], tutorialEntry[name, paclet]]},
+    TextData[ButtonBox[First[link], BaseStyle -> "Link", ButtonData -> "paclet:" <> Last[link]]]]
 
 (* fill a style's XXXX placeholders with one cell per given content expression *)
 fillDocCells[nb_, style_String, contents_List] := Block[{vals = contents, first = True},
@@ -3379,23 +3393,6 @@ fillDocCells[nb_, style_String, contents_List] := Block[{vals = contents, first 
 guideButtonCell[name_String, paclet_String, kind_String] := With[{
     g = If[kind === "guide", guideEntry[name, paclet], {name, linkURI[name, paclet, kind]}]},
     Cell[BoxData[ButtonBox[First[g], BaseStyle -> "Link", ButtonData -> "paclet:" <> Last[g]]], "InlineFormula"]]
-
-(* a symbol page's Tech Notes entry: a plain ButtonBox directly in TextData.
-   DocumentationBuild's tech-note harvesters (GetTutorialsSectionList /
-   GetJoinedButtonCaptions) read only ButtonBoxes out of "Tutorials" cells, and
-   an InlineFormula wrap would render the note's prose title in code style. An
-   entry "[Label](Name)" shows Label and links the tech-note page Name; a bare
-   entry is both. *)
-techNoteContent[entry_String, paclet_String] := Block[{
-    m = StringCases[StringTrim[entry],
-        StartOfString ~~ "[" ~~ l : Shortest[Except["]"] ..] ~~ "](" ~~
-            n : Shortest[Except[")"] ..] ~~ ")" ~~ EndOfString :> {l, n}, 1],
-    label, name
-},
-    {label, name} = If[m === {}, {StringTrim[entry], StringTrim[entry]}, First[m]];
-    TextData[ButtonBox[label, BaseStyle -> "Link",
-        ButtonData -> "paclet:" <> linkURI[name, paclet, "tutorial"]]]
-]
 
 (* a See Also / Related Symbols entry written as ResourceFunction["Name"] is a
    Wolfram Function Repository function, not a paclet symbol: it has no paclet
@@ -3434,6 +3431,7 @@ linkRowCell[names_List, style_String, paclet_String, kind_String] := Cell[
                 rf =!= None,           resourceFnLinkCell[rf],
                 style === "MoreAbout", guideButtonCell[#, paclet, kind],
                 kind === "guide",      docLinkCell @@ guideEntry[#, paclet],
+                kind === "tutorial",   docLinkCell @@ tutorialEntry[#, paclet],
                 True,                  docLinkCell[#, linkURI[#, paclet, kind]]
             ]] &,
             names
@@ -3687,8 +3685,7 @@ sourcePages[dir_String] := With[{
 
 (* whether the documented paclet has a page of the kind for the name: a guide or tech note source
    in the docs tree of this document's source; a source read from elsewhere is taken to have it *)
-ownPageQ[name_String, kind_String] := ! StringQ[$docSourceDir] || With[{
-    dir = SelectFirst[FileNameJoin[{#, kind /. $pageKinds}] & /@ NestList[ParentDirectory, $docSourceDir, 6], DirectoryQ, None]},
+ownPageQ[name_String, kind_String] := ! StringQ[$docSourceDir] || With[{dir = docPageDirectory[$docSourceDir, kind]},
     dir === None || FileNames[name <> ".md", dir, Infinity] =!= {}]
 
 (* drop every ButtonBox link wrapper, keeping its content. ParseTextTemplate
@@ -4694,7 +4691,7 @@ symbolNotebook[data_] := Block[{meta = data["meta"], sections = data["sections"]
         If[ ma =!= {} && paclet =!= "", nb = nb /. Cell[_, "MoreAbout", ___] :> linkRowCell[ma, "MoreAbout", paclet, "guide"] ];
         (* Tech Notes: one Tutorials link cell per RelatedTutorials entry, filling
            the XXXX placeholder the template ships inside the TechNotesSection group *)
-        If[ rt =!= {} && paclet =!= "", nb = fillDocCells[nb, "Tutorials", techNoteContent[#, paclet] & /@ rt] ]
+        If[ rt =!= {} && paclet =!= "", nb = fillDocCells[nb, "Tutorials", relatedLinkContent[#, paclet, "tutorial"] & /@ rt] ]
     ];
     (* drop unfilled placeholders, including dangling FunctionPlaceholder links *)
     nb = nb /. {
@@ -4989,13 +4986,13 @@ guideNotebook[data_] := Block[{meta = data["meta"], sections = data["sections"],
     ];
     (* Related Guides are guide links *)
     With[{paclet = Lookup[meta, "Paclet", ""]},
-        nb = fillDocCells[nb, "GuideMoreAbout", guideLinkContent[#, paclet, "guide"] & /@ asList @ Lookup[meta, "RelatedGuides", {}]]
+        nb = fillDocCells[nb, "GuideMoreAbout", relatedLinkContent[#, paclet, "guide"] & /@ asList @ Lookup[meta, "RelatedGuides", {}]]
     ];
     (* Tech Notes: the Guide template's GuideTutorial placeholders take one tutorial
        link per RelatedTutorials entry (mirrors GuideMoreAbout above). Without this the
        section header shipped empty and the XXXX placeholders were dropped below. *)
     With[{paclet = Lookup[meta, "Paclet", ""]},
-        nb = fillDocCells[nb, "GuideTutorial", guideLinkContent[#, paclet, "tutorial"] & /@ asList @ Lookup[meta, "RelatedTutorials", {}]]
+        nb = fillDocCells[nb, "GuideTutorial", relatedLinkContent[#, paclet, "tutorial"] & /@ asList @ Lookup[meta, "RelatedTutorials", {}]]
     ];
     (* Related Links are labeled hyperlinks; the template has only the section
        header (no placeholder), so insert one GuideRelatedLinks cell per link. *)
@@ -7158,7 +7155,7 @@ MarkdownToNotebook[file_String, spec : (_String | Automatic) : Automatic, opts :
 },
     ensureParser[];
     src = resolveSource[file];
-    (* a local source's directory, where a related guide's own page is looked up *)
+    (* a local source's directory, where related guides and tutorials are looked up *)
     $docSourceDir = If[TrueQ[src["Local"]], src["Base"], None];
     text = src["Text"];
     parsed = litParse[text];

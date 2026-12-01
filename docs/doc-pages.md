@@ -233,7 +233,7 @@ WCAGContrastRatio[Black, White]
 | `ContextPath: [..]` | (load extra paclets) | one extra `Needs["…`"]` per entry in the same `ExampleInitialization` cell (and on the build-time eval path) |
 | `SeeAlso: [..]` | Links ▸ Link to Function Page | `SeeAlsoSection` with `paclet:Pub/Name/ref/X` links |
 | `RelatedGuides: [..]` | Links ▸ Link to Guide | `MoreAboutSection` |
-| `RelatedTutorials: [..]` | Links ▸ Link to Tech Note | `TechNotesSection`; an entry may be `[Label](Name)` when the note's displayed title differs from its page name |
+| `RelatedTutorials: [..]` | Links ▸ Link to Tech Note | `TechNotesSection`. A bare page name uses its local Markdown `Title` when available. `[Label](Name)` supplies an explicit label |
 | `URI:` / `Keywords:` | Metadata / Keywords sections | build metadata + `Keywords` |
 
 Examples are evaluated (cached) and spliced as `Output` cells. The first `wl`
