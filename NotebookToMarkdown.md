@@ -126,6 +126,41 @@ With[{md = "# Demo\n\n## Section\n\nA paragraph.\n\n```wl\nRange[5]^2\n```\n"},
 
 Each `wl` cell in this section is an explicit `VerificationTest[code, expected, TestID -> …]` expression that becomes one Input cell in the resource's `VerificationTests` slot (the docked *Run Tests* button evaluates them). The repo's `tests.wls` scrapes this section and runs the same assertions out-of-band, so the in-notebook button and the CI script share a single source of truth.
 
+When a DocuTools symbol notebook ends with internal authoring sections, the walker skips their headings and placeholders. An empty Neat Examples section disappears, and an authored example survives.
+
+```wl
+VerificationTest[
+    Module[{header, authoring, walk},
+        header = {
+            Cell["ExampleSymbol", "ObjectName"],
+            Cell["Example/Paclet/ref/ExampleSymbol", "Categorization", CellLabel -> "URI"],
+            Cell["Neat Examples", "ExampleSection"]
+        };
+        authoring = Map[
+            Function[section, Cell[CellGroupData[{
+                Cell[section[[1]], section[[2]] <> "Section"],
+                Cell["XXXX", section[[2]]]
+            }, Open]]],
+            {
+                {"Design Discussion", "DesignDiscussion"},
+                {"Application Notes", "ApplicationNotes"},
+                {"Test Cases", "TestCases"},
+                {"Function Essay", "FunctionEssay"}
+            }
+        ];
+        walk[after_List] := NotebookToMarkdown[Notebook[Join[header, after, authoring]]];
+        {
+            StringFreeQ[walk[{}], "Neat Examples" | "XXXX" | "Design Discussion" |
+                "Application Notes" | "Test Cases" | "Function Essay"],
+            StringContainsQ[walk[{Cell["An authored example.", "ExampleText"]}],
+                "## Neat Examples\n\nAn authored example."]
+        }
+    ],
+    {True, True},
+    TestID -> "DocuTools authoring sections do not leak into Neat Examples"
+]
+```
+
 An `InlineFormula` cell wrapping a `FormBox` is emitted as `$math$`, not as a backticked code span, and in math mode a Wolfram Greek glyph becomes its canonical TeX command (`\[Theta]` -> `\theta`, not a raw Unicode `θ`) so the output is valid TeX rather than a literal codepoint (regression: the previous handler both wrapped every `InlineFormula` content in backticks, giving ``` `$θ$` ``` with extra delimiters, and left the Greek letter as Unicode):
 
 ```wl
