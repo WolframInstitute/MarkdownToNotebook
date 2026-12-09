@@ -639,3 +639,17 @@ VerificationTest[
     TestID -> "a Function resource's Template Input formulas walk back to code spans that rebuild them"
 ]
 ```
+
+The converter writes every cell's text through the Wolfram/Parser paclet and loads it on the first call in each kernel, so the function works where it is fetched. A kernel that cannot load the paclet gets `$Failed` and a message saying how to install it:
+
+```wl
+VerificationTest[
+    Block[{n2mParserLoadedQ, $n2mParserFailedSession = $SessionID},
+        n2mParserLoadedQ[] := False;
+        NotebookToMarkdown @ Notebook[{Cell["Demo", "Title"]}]
+    ],
+    $Failed,
+    {NotebookToMarkdown::noparser},
+    TestID -> "without Wolfram/Parser a conversion returns $Failed with ::noparser"
+]
+```
