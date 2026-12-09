@@ -37,26 +37,54 @@ decorationCellQ[_] := False
 (* === box -> LaTeX / character normalization: lives in Wolfram`Parser` ===
    The math serializer (ExportLaTeX) and the glyph <-> TeX/Unicode primitives
    (normStr, $mathTeX) live in the Wolfram`Parser` paclet, so the box -> LaTeX
-   logic has one home instead of a private copy here. The paclet is loaded at load
-   time (mirrors MarkdownToNotebook's ensureParser) and its exports are reached
+   logic has one home instead of a private copy here. Its exports are reached
    through the n2m* wrappers below, which resolve each symbol BY NAME at call time.
    A bare Wolfram`Parser`x token in a definition would instead be an anchor the
    resource scraper follows, and deploying from a kernel that has run a conversion
    then embeds the paclet's whole private state - the warm compiled parser cache
    alone is ~430 MB - in the published function, whose DefinitionData the fetching
-   kernel can no longer load. *)
+   kernel can no longer load.
+
+   The paclet is loaded on USE: markdownOfNb, which every public entry reaches,
+   calls ensureExportLaTeX[] first. A published function carries definitions, not
+   this file's top-level evaluations, so a load-time call alone never runs in the
+   kernel that fetches it. The check reads whether the paclet is loaded in this
+   kernel rather than a flag, because a published function also carries its
+   variables' values from the kernel that built it. *)
 $n2mParserDir = FileNameJoin[{Replace[DirectoryName[$InputFileName], "" :> Directory[]], "examples", "Paclet", "WolframParser"}]
-$n2mParserReady = False
-ensureExportLaTeX[] := If[! TrueQ[$n2mParserReady],
-    If[ DirectoryQ[$n2mParserDir],
-        PacletDirectoryLoad[$n2mParserDir],
-        (* standalone use (no vendored submodule): the paclet is published, so
-           install from the Paclet Repository; a no-op when already installed *)
-        Quiet @ PacletInstall["Wolfram/Parser"]
-    ];
-    Quiet @ Check[Needs["Wolfram`Parser`"], Null];
-    $n2mParserReady = True]
+(* The submodule is this file's only when the file itself is read: a published function's
+   symbols are in a FunctionRepository` context, and the path it carries names the
+   deploying machine's checkout. *)
+n2mVendoredParserDir[] := If[
+    StringStartsQ[Context[n2mVendoredParserDir], "FunctionRepository`"] || ! DirectoryQ[$n2mParserDir],
+    None,
+    $n2mParserDir
+]
+n2mParserLoadedQ[] := Names["Wolfram`Parser`normStr"] =!= {} &&
+    DownValues[Evaluate @ Symbol["Wolfram`Parser`normStr"]] =!= {}
+(* The session whose attempt to load the paclet failed, so a kernel that cannot reach
+   the paclet server tries once rather than on every call. *)
+$n2mParserFailedSession = None
+ensureExportLaTeX[] := Which[
+    n2mParserLoadedQ[], True,
+    $n2mParserFailedSession === $SessionID, False,
+    True,
+        With[{vendored = n2mVendoredParserDir[]},
+            If[StringQ[vendored], PacletDirectoryLoad[vendored]]
+        ];
+        If[PacletFind["Wolfram/Parser"] === {}, PacletInstall["Wolfram/Parser"]];
+        If[PacletFind["Wolfram/Parser"] =!= {}, Needs["Wolfram`Parser`"]];
+        If[ n2mParserLoadedQ[],
+            True,
+            $n2mParserFailedSession = $SessionID;
+            False
+        ]
+]
 ensureExportLaTeX[]
+
+(* No backticks in the template: Message reads a backtick pair as a StringForm slot. *)
+NotebookToMarkdown::noparser =
+    "The Wolfram/Parser paclet, which NotebookToMarkdown needs to write text and math, could not be loaded. Run PacletInstall[\"Wolfram/Parser\"] and try again.";
 
 (* The paclet's exports, resolved by full name at call time. Every use below goes
    through these three. *)
@@ -1878,7 +1906,15 @@ demangleLinkBoxes[expr_] := expr //.
         With[{name = demangleName[inner]},
             TemplateBox[{Cell[TextData[name]], "paclet:ref/" <> name}, "RefLinkPlain", BaseStyle -> "InlineFormula"]]
 
-markdownOfNb[nb0 : Notebook[_List, ___], opts : OptionsPattern[NotebookToMarkdown]] := Block[
+(* Every cell's text passes through the parser's normStr, so without the paclet the walk
+   would return unevaluated helper calls instead of markdown. *)
+markdownOfNb[nb0 : Notebook[_List, ___], opts : OptionsPattern[NotebookToMarkdown]] := If[ ensureExportLaTeX[],
+    notebookMarkdown[nb0, opts],
+    Message[NotebookToMarkdown::noparser];
+    $Failed
+]
+
+notebookMarkdown[nb0 : Notebook[_List, ___], opts : OptionsPattern[NotebookToMarkdown]] := Block[
     {nb = demangleLinkBoxes[nb0], name, blocks, fm, cells, $detailsHeadingDone = False, $abstractHeadingDone = False,
      $subtypePageQ = False,
      $metadataCarrier    = OptionValue[NotebookToMarkdown, {opts}, "Metadata"],
@@ -1926,7 +1962,10 @@ NotebookToMarkdown[source_, target_String /; StringEndsQ[ToLowerCase[target], ".
     {$n2mAssetDir = Replace[DirectoryName[target], "" -> Directory[]],
      $n2mAssetBase = FileBaseName[target], $n2mOutCounter = 0, $n2mFigCounter = 0},
     With[{md = NotebookToMarkdown[source, opts]},
-        Export[target, md, "Text", CharacterEncoding -> "UTF-8"];
-        target
+        If[ StringQ[md],
+            Export[target, md, "Text", CharacterEncoding -> "UTF-8"];
+            target,
+            $Failed
+        ]
     ]
 ]
