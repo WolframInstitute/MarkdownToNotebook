@@ -13,7 +13,13 @@ Quiet @ PacletInstall["DefinitionNotebookClient", UpdateSites -> True]
 
 (* The appearance is pinned per notebook, never on $FrontEnd (a front end setting can
    persist into the desktop app): the converter renders example thumbnails in its
-   "LightDark" mode (light by default) and gives a resource notebook LightDark -> "Light". *)
+   "LightDark" mode (light by default) and gives a resource notebook LightDark -> "Light".
+   The deployed resource page is the exception: the resource system rasterizes each example
+   cell into an image without the notebook's options, so the image follows the front end's
+   appearance, and a Mac in Dark mode publishes white text on a transparent background,
+   invisible on the page's white. $FrontEndSession holds a setting only for the life of this
+   script's front end, so pinning Light there leaves the desktop app untouched. *)
+UsingFrontEnd[CurrentValue[$FrontEndSession, LightDark] = "Light"]
 
 (* Wolfram 15.1 has a System`SelectPositions, which is Protected. The resource page's copy of
    Transmogrify, written before it, defines SelectPositions rules of its own from its package
