@@ -721,6 +721,11 @@ $dropStyles = {
     "SeeAlso", "SeeAlsoSection",
     "MoreAbout", "MoreAboutSection",
     "ExtendedExamplesSection", "ExamplesInitializationSection",
+    (* internal DocuTools authoring sections outside the published symbol page *)
+    "DesignDiscussionSection", "DesignDiscussion",
+    "ApplicationNotesSection", "ApplicationNotes",
+    "TestCasesSection", "TestCases",
+    "FunctionEssaySection", "FunctionEssay",
     (* reference-subtype / workflow page link sections, recovered into the
        frontmatter by subtypeFrontmatter below *)
     "TutorialsSection",
