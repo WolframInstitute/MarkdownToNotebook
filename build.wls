@@ -154,5 +154,67 @@ If[ Not[TrueQ[$CloudConnected]], Print["  warn: not cloud-connected, deploy step
 buildOne["MarkdownToNotebook.md", MarkdownToNotebook, "DeployedResources/Function/MarkdownToNotebook"]
 buildOne["NotebookToMarkdown.md", NotebookToMarkdown, "DeployedResources/Function/NotebookToMarkdown"]
 
+(* phase 6: a published function runs where none of this kernel's state exists: no paclet
+   this build loaded, no top-level evaluation of the inlined files. Each deployed converter
+   is called in a fresh kernel that loads only that function from its public URL, so a
+   dependency it never loads for itself fails here rather than for its first user. *)
+$freshKernel = SelectFirst[
+    {
+        FileNameJoin[{$InstallationDirectory, "MacOS", "WolframKernel"}],
+        FileNameJoin[{$InstallationDirectory, "Executables", "WolframKernel"}]
+    },
+    FileExistsQ
+]
+(* call is the code run on f, the fetched function; its value comes back as InputForm text *)
+freshKernelCheck[cloudPath_String, call_String, expected_String] := Module[
+    {url, resultFile, code, proc, got, status},
+    url = First[CloudObject[cloudPath]];
+    resultFile = CreateFile[];
+    (* $CloudConnected first: a ResourceFunction fetched as a kernel's first cloud call
+       returns $Failed for every call in that kernel *)
+    code = StringRiffle[{
+        "$CloudConnected;",
+        "f = ResourceFunction[" <> ToString[url, InputForm] <> "];",
+        "Put[ToString[" <> call <> ", InputForm], " <> ToString[resultFile, InputForm] <> "];",
+        "Exit[]"
+    }, " "];
+    proc = RunProcess[{$freshKernel, "-noinit", "-noprompt", "-run", code}];
+    got = Get[resultFile];
+    DeleteFile[resultFile];
+    status = If[ got === expected,
+        "ok",
+        StringJoin[
+            "FAIL - expected ", expected, ", got ", ToString[got], "\n",
+            proc["StandardOutput"]
+        ]
+    ];
+    Print["  ", FileNameTake[cloudPath], ": ", status];
+    got === expected
+]
+
+If[ TrueQ[$CloudConnected] && StringQ[$freshKernel],
+    Print[""];
+    Print["build: checking each deployed function in a fresh kernel"];
+    $freshChecks = {
+        freshKernelCheck[
+            "DeployedResources/Function/MarkdownToNotebook",
+            "With[{nb = f[\"# Demo\\n\\n```wl\\n1 + 1\\n```\\n\"]}, MatchQ[nb, _Notebook] && " <>
+                "! FreeQ[nb, Cell[\"Demo\", \"Title\", ___]] && " <>
+                "! FreeQ[nb, Cell[BoxData[\"2\"], \"Output\", ___]]]",
+            "True"
+        ],
+        freshKernelCheck[
+            "DeployedResources/Function/NotebookToMarkdown",
+            "f[Notebook[{Cell[\"Demo\", \"Title\"], Cell[\"A paragraph.\", \"Text\"], " <>
+                "Cell[BoxData[\"Range[5]^2\"], \"Input\"]}]]",
+            ToString["# Demo\n\nA paragraph.\n\n```wl\nRange[5]^2\n```\n", InputForm]
+        ]
+    };
+    If[ ! And @@ $freshChecks,
+        Print["build: a deployed function fails in a fresh kernel"];
+        Exit[1]
+    ]
+]
+
 Print[""]
 Print["build: done (source: github.com/WolframInstitute/MarkdownToNotebook)"]
