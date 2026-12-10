@@ -1040,22 +1040,32 @@ typesetOutputBoxes[res_, form_] := Replace[ToBoxes[res, form], b : Except[FormBo
    The summary slot becomes a static grid of the same table, so a page shows the table whether or
    not its dynamic content runs; the table view, and the expression the boxes read back as (Tabular's
    MakeExpression reads "Main"), are unchanged. A "TabularRef" box, whose data lives in the session's
-   cache and whose summary holds that cache's UUID, is left alone. *)
+   cache and whose summary holds that cache's UUID, is left alone, and so is a table whose grid
+   cannot be made: its messages show in the build's output and it keeps the count summary. *)
 $tabularStaticRows = 20
 tabularStatic[boxes_] := ReplaceAll[boxes,
     TemplateBox[a_Association, "Tabular", o___] /; MatchQ[Lookup[a, "Main"], TableViewBox[_Tabular, ___]] :>
         TemplateBox[
-            Replace[Quiet @ Check[tabularStaticGrid @@ a["Main"], $Failed], {g_StyleBox :> Append[a, "Summary" -> g], _ -> a}],
+            Replace[Check[tabularStaticGrid @@ a["Main"], $Failed], {g_StyleBox :> Append[a, "Summary" -> g], _ -> a}],
             "Tabular", o]]
 
 tabularStaticGrid[tab_, _, opts___] := Module[{
     o = KeyMap[If[StringQ[#], #, SymbolName[#]] &, Association[Cases[{opts}, _Rule | _RuleDelayed]]],
-    keys = ColumnKeys[tab], n = Length[tab], rows, rules, aligns, cellBox},
-    rows = Lookup[#, keys] & /@ Normal[tab[1 ;; Min[n, $tabularStaticRows]]];
+    keys = ColumnKeys[tab], n = Length[tab], rows, ncol, header, rules, aligns, cellBox},
+    (* a table without column keys (ColumnKeys gives None) has rows of values, and the table view
+       labels its columns by number, in the gray of its row numbers *)
+    rows = Normal[tab[1 ;; Min[n, $tabularStaticRows]]];
+    If[ ListQ[keys],
+        rows = Lookup[#, keys] & /@ rows;
+        ncol = Length[keys];
+        header = StyleBox[ToBoxes[#], FontWeight -> "SemiBold"] & /@ keys,
+        ncol = Last[Dimensions[tab]];
+        header = StyleBox[ToBoxes[#], FontColor -> GrayLevel[0.5]] & /@ Range[ncol]
+    ];
     rules = With[{r = Lookup[o, "TableViewBoxItemDisplayRules", <||>]},
-        Table[Join[Lookup[Association[Lookup[r, "ColumnsIndexed", {}]], j, {}], Flatten[{Lookup[r, "Columns", {}]}]], {j, Length[keys]}]];
+        Table[Join[Lookup[Association[Lookup[r, "ColumnsIndexed", {}]], j, {}], Flatten[{Lookup[r, "Columns", {}]}]], {j, ncol}]];
     aligns = With[{a = Association[Lookup[Lookup[o, "TableViewBoxAlignment", <||>], "ColumnsIndexed", {}]]},
-        Table[Lookup[a, j, If[AllTrue[rows[[All, j]], NumberQ], Right, Left]], {j, Length[keys]}]];
+        Table[Lookup[a, j, If[AllTrue[rows[[All, j]], NumberQ], Right, Left]], {j, ncol}]];
     (* a value through its column's display rule, the table view's own formatting (digit blocks, a
        Missing's form), else its plain boxes; a rule gives boxes (a Missing's) or an expression the
        table view typesets (a number's NumberForm) *)
@@ -1065,9 +1075,9 @@ tabularStaticGrid[tab_, _, opts___] := Module[{
     StyleBox[
         GridBox[
             Join[
-                {Prepend[StyleBox[ToBoxes[#], FontWeight -> "SemiBold"] & /@ keys, ""]},
-                Table[Prepend[Table[cellBox[rows[[i, j]], i, j], {j, Length[keys]}], StyleBox[ToBoxes[i], FontColor -> GrayLevel[0.5]]], {i, Length[rows]}],
-                If[n > Length[rows], {Prepend[ConstantArray["\[VerticalEllipsis]", Length[keys]], ""]}, {}]
+                {Prepend[header, ""]},
+                Table[Prepend[Table[cellBox[rows[[i, j]], i, j], {j, ncol}], StyleBox[ToBoxes[i], FontColor -> GrayLevel[0.5]]], {i, Length[rows]}],
+                If[n > Length[rows], {Prepend[ConstantArray["\[VerticalEllipsis]", ncol], ""]}, {}]
             ],
             GridBoxAlignment -> {"Columns" -> Prepend[aligns, Right]},
             GridBoxBackground -> {"Rows" -> {GrayLevel[0.5, 0.15], {None}}},

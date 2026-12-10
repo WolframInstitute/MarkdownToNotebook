@@ -501,6 +501,22 @@ VerificationTest[
 ]
 ```
 
+A table without column keys gets the same grid, its columns labelled by number:
+
+```wl
+VerificationTest[
+    With[{out = FirstCase[
+        MarkdownToNotebook["```wl\nTabular[{{1, 2}, {3, 4}}]\n```", "UseCache" -> False],
+        Cell[BoxData[b_], "Output", ___] :> b, Missing[], Infinity]},
+        {
+            MatchQ[out, TemplateBox[KeyValuePattern["Summary" -> StyleBox[GridBox[{_, _, _}, ___], ___]], "Tabular", ___]],
+            ToExpression[out, StandardForm] === Tabular[{{1, 2}, {3, 4}}]
+        }],
+    {True, True},
+    TestID -> "a Tabular without column keys shows its table where dynamic updating is off"
+]
+```
+
 The native resource options grid uses the same cell and box structure as the notebook toolbar:
 
 ```wl
