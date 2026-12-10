@@ -153,6 +153,19 @@ size check that reads the displayed size sees half what you rasterized. Force a
 deterministic size with `ImageResize`, and prefer a near-1:1 image so pixel and
 point measurements agree.
 
+### A `Tabular` shows its table only where dynamic updating is on
+A `Tabular`'s boxes are the front end's `"Tabular"` template, a `PaneSelectorBox`
+on `FEPrivate`DynamicUpdating[]`: the table view where dynamic updating is on,
+the `"Summary"` slot (a row and column count) where it is off. A notebook's
+`DynamicUpdating` is `Automatic`, on for a trusted notebook and off for one
+outside the trusted path (a page opened from a repository or a build folder),
+and a cloud rendering runs without it, so the same page showed the table in one
+place and the summary in another. The converter fills the summary slot of every
+`Tabular` output with a static grid of the same table (the first 20 rows, each
+column formatted by the table view's own display rules), so the page shows the
+table either way; the table view and what the output evaluates back to are
+unchanged.
+
 ## Inline templating (the "Template Input" button)
 
 ### Use the real transform, not a hand-rolled one
