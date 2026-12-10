@@ -485,6 +485,22 @@ Nikolay Murzin supervises the implementation and documentation. Claude (Anthropi
 
 Each `wl` cell in this section is an explicit `VerificationTest[code, expected, TestID -> …]` expression that becomes one Input cell in the resource's `VerificationTests` slot (the docked *Run Tests* button evaluates them). These are the regressions the converter has hit; `tests.wls` in the repo runs the same cells out-of-band by parsing this section, so the in-notebook button and the CI script run the same assertions from a single source.
 
+A `Tabular` output carries a static grid of its table in the template's summary slot, which the front end shows where dynamic updating is off, and still evaluates back to the same `Tabular`:
+
+```wl
+VerificationTest[
+    With[{out = FirstCase[
+        MarkdownToNotebook["```wl\nTabular[{<|\"a\" -> 1, \"b\" -> \"x\"|>, <|\"a\" -> 2, \"b\" -> \"y\"|>}]\n```", "UseCache" -> False],
+        Cell[BoxData[b_], "Output", ___] :> b, Missing[], Infinity]},
+        {
+            MatchQ[out, TemplateBox[KeyValuePattern["Summary" -> StyleBox[_GridBox, ___]], "Tabular", ___]],
+            ToExpression[out, StandardForm] === Tabular[{<|"a" -> 1, "b" -> "x"|>, <|"a" -> 2, "b" -> "y"|>}]
+        }],
+    {True, True},
+    TestID -> "a Tabular output shows its table where dynamic updating is off"
+]
+```
+
 The native resource options grid uses the same cell and box structure as the notebook toolbar:
 
 ```wl
