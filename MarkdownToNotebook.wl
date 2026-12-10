@@ -351,6 +351,12 @@ taskCheckbox[t_String] := Which[
     True, t
 ]
 
+(* A loose list, which NotebookToMarkdown writes and CommonMark reads as one list, has blank lines
+   between its items: a blank line goes on with the list when the next line that is not blank is
+   another of its items, so an indented sub-item after a blank line keeps its nesting. *)
+looseListBlankQ[lines_List, itemQ_] := StringTrim[First[lines]] === "" &&
+    With[{next = SelectFirst[lines, StringTrim[#] =!= "" &, None]}, StringQ[next] && itemQ[next]]
+
 (* ordered list items: "1. ", "2) ", ... (a run of digits, then "." or ")", then a
    space). The marker is dropped; the List block is tagged "Ordered" so it renders
    numbered. *)
@@ -364,6 +370,8 @@ orderedSplit[lines_List, collected_] := With[{line = First[lines]},
         collected =!= {} && listContinuationQ[line],
             orderedSplit[Rest[lines],
                 Prepend[Rest[collected], First[collected] <> " " <> StringTrim[line]]],
+        collected =!= {} && looseListBlankQ[lines, orderedItemQ],
+            orderedSplit[Rest[lines], collected],
         True,
             {Reverse[collected], lines}
     ]
@@ -437,6 +445,8 @@ listSplit[lines_List, collected_] := With[{line = First[lines]},
             listSplit[Rest[lines],
                 Prepend[Rest[collected],
                     MapAt[# <> " " <> StringTrim[line] &, First[collected], 2]]],
+        collected =!= {} && looseListBlankQ[lines, listItemQ],
+            listSplit[Rest[lines], collected],
         True,
             {Reverse[collected], lines}
     ]
@@ -657,6 +667,15 @@ litParse[text_String] := Block[{fm = extractFrontmatter[text]},
 
 urlQ[s_String] := StringMatchQ[s, ("http://" | "https://") ~~ ___]
 
+(* an image given inline as "data:image/<format>;base64,<bytes>", as NotebookToMarkdown writes a
+   pasted picture when it converts to a string and has no folder to put a file in *)
+dataURIQ[s_String] := StringStartsQ[s, "data:image/"] && StringContainsQ[s, ";base64,"]
+importDataURI[s_String] := With[{
+    format = First[StringCases[s, StartOfString ~~ "data:image/" ~~ f : Except[";"] .. ~~ ";" :> f, 1], "png"],
+    bytes = BaseDecode[StringTrim[Last[StringSplit[s, ";base64,", 2]]]]},
+    If[ByteArrayQ[bytes], ImportByteArray[bytes, ToUpperCase[StringReplace[format, "svg+xml" -> "svg"]]], $Failed]
+]
+
 joinSource[base_String, path_String] := If[ urlQ[base],
     StringTrim[base, "/"] <> "/" <> path,
     FileNameJoin[{base, path}]
@@ -695,7 +714,7 @@ resolveBlock[b_Association, base_String] := Which[
         Append[b, "Code" -> Import[joinSource[base, b["Options"]["file"]], "Text",
             CharacterEncoding -> "UTF-8"]],
     b["Type"] === "Image",
-        Append[b, "Image" -> Quiet @ Import[joinSource[base, b["Path"]]]],
+        Append[b, "Image" -> If[dataURIQ[b["Path"]], importDataURI[b["Path"]], Quiet @ Import[joinSource[base, b["Path"]]]]],
     True, b
 ]
 
@@ -3832,7 +3851,7 @@ underscoreEm[s_String] := If[! StringContainsQ[s, "_"], {s},
    loaded (e.g. a path relative to a base this context does not have), fall back to a
    plain link so the text is never left with a stray "!" the way an unhandled image
    span would be. *)
-inlineImage[alt_String, src_String] := Block[{img = Quiet @ Import[src]},
+inlineImage[alt_String, src_String] := Block[{img = If[dataURIQ[src], importDataURI[src], Quiet @ Import[src]]},
     If[ MatchQ[img, _Image | _Graphics | _Legended | _Graphics3D],
         Cell[BoxData @ ToBoxes[img], "InlineFormula"],
         textDataLinkBox @ linkButton[If[StringTrim[alt] === "", src, alt], src]
