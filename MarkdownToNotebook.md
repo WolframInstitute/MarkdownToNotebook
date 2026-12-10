@@ -485,35 +485,21 @@ Nikolay Murzin supervises the implementation and documentation. Claude (Anthropi
 
 Each `wl` cell in this section is an explicit `VerificationTest[code, expected, TestID -> …]` expression that becomes one Input cell in the resource's `VerificationTests` slot (the docked *Run Tests* button evaluates them). These are the regressions the converter has hit; `tests.wls` in the repo runs the same cells out-of-band by parsing this section, so the in-notebook button and the CI script run the same assertions from a single source.
 
-A `Tabular` output carries a static grid of its table in the template's summary slot, which the front end shows where dynamic updating is off, and still evaluates back to the same `Tabular`:
+A `Tabular` output is shown as the `Dataset` of its rows, which the cloud's notebook renderer draws as a table, and still evaluates back to the same `Tabular`, with or without column keys:
 
 ```wl
 VerificationTest[
-    With[{out = FirstCase[
-        MarkdownToNotebook["```wl\nTabular[{<|\"a\" -> 1, \"b\" -> \"x\"|>, <|\"a\" -> 2, \"b\" -> \"y\"|>}]\n```", "UseCache" -> False],
-        Cell[BoxData[b_], "Output", ___] :> b, Missing[], Infinity]},
-        {
-            MatchQ[out, TemplateBox[KeyValuePattern["Summary" -> StyleBox[_GridBox, ___]], "Tabular", ___]],
-            ToExpression[out, StandardForm] === Tabular[{<|"a" -> 1, "b" -> "x"|>, <|"a" -> 2, "b" -> "y"|>}]
-        }],
-    {True, True},
-    TestID -> "a Tabular output shows its table where dynamic updating is off"
-]
-```
-
-A table without column keys gets the same grid, its columns labelled by number:
-
-```wl
-VerificationTest[
-    With[{out = FirstCase[
-        MarkdownToNotebook["```wl\nTabular[{{1, 2}, {3, 4}}]\n```", "UseCache" -> False],
-        Cell[BoxData[b_], "Output", ___] :> b, Missing[], Infinity]},
-        {
-            MatchQ[out, TemplateBox[KeyValuePattern["Summary" -> StyleBox[GridBox[{_, _, _}, ___], ___]], "Tabular", ___]],
-            ToExpression[out, StandardForm] === Tabular[{{1, 2}, {3, 4}}]
-        }],
-    {True, True},
-    TestID -> "a Tabular without column keys shows its table where dynamic updating is off"
+    Table[
+        With[{out = FirstCase[
+            MarkdownToNotebook["```wl\n" <> ToString[tab, InputForm] <> "\n```", "UseCache" -> False],
+            Cell[BoxData[b_], "Output", ___] :> b, Missing[], Infinity]},
+            {
+                MatchQ[out, InterpretationBox[_, _Tabular, ___]] && FreeQ[out, TemplateBox[_, "Tabular", ___]],
+                ToExpression[out, StandardForm] === tab
+            }],
+        {tab, {Tabular[{<|"a" -> 1, "b" -> "x"|>, <|"a" -> 2, "b" -> "y"|>}], Tabular[{{1, 2}, {3, 4}}]}}],
+    {{True, True}, {True, True}},
+    TestID -> "a Tabular output is shown as a Dataset and evaluates back to the Tabular"
 ]
 ```
 
