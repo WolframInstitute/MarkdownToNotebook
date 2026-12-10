@@ -688,3 +688,18 @@ VerificationTest[
     TestID -> "without Wolfram/Parser a conversion returns $Failed with ::noparser"
 ]
 ```
+
+A picture pasted into a cell of any style but the ones evaluation writes is an authored figure too. Its image link's title is the cell's style, so MarkdownToNotebook gives the picture back in a cell of that style. An in-memory conversion, with no folder to write a `.png` in, puts the image in the link as a data URI with the image's own pixels:
+
+```wl
+VerificationTest[
+    With[{md = NotebookToMarkdown[Notebook[{Cell[BoxData[ToBoxes[Image[{{0, 1}, {1, 0}}]]], "Text"]}]]},
+        {
+            StringStartsQ[md, "![](data:image/png;base64,"] && StringEndsQ[StringTrim[md], " \"Text\")"],
+            ImageData[ImportByteArray[BaseDecode[StringCases[md, "base64," ~~ b : Shortest[__] ~~ " " :> b][[1]]], "PNG"], "Byte"],
+            StringTrim @ NotebookToMarkdown[Notebook[{Cell[BoxData[ToBoxes[Image[{{0, 1}, {1, 0}}]]], "Output"]}]]
+        }],
+    {True, {{0, 255}, {255, 0}}, ""},
+    TestID -> "a picture in a Text cell becomes an image link titled with its style; an Output picture drops"
+]
+```

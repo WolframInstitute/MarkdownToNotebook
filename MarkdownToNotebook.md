@@ -499,6 +499,18 @@ VerificationTest[
 ]
 ```
 
+A picture whose image link holds a data URI, as NotebookToMarkdown writes one when it converts to a string, is read from it, and the link's title is the style of its cell:
+
+```wl
+VerificationTest[
+    ImageData[First[Cases[
+        MarkdownToNotebook["![](data:image/png;base64," <> BaseEncode[ExportByteArray[Image[{{0, 1}, {1, 0}}], "PNG"]] <> " \"Text\")\n", "Evaluate" -> False],
+        Cell[BoxData[g_GraphicsBox], "Text", ___] :> ToExpression[g, StandardForm], Infinity]], "Byte"],
+    {{0, 255}, {255, 0}},
+    TestID -> "a data URI image is read into a cell of the link's title style"
+]
+```
+
 A `Tabular` output is shown as the `Dataset` of its rows, which the cloud's notebook renderer draws as a table, and still evaluates back to the same `Tabular`, with or without column keys:
 
 ```wl

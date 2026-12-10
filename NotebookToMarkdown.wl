@@ -936,28 +936,50 @@ blockFor["Output", c_] /; ($preserveOutputs && FreeQ[c, GraphicsBox | Graphics3D
 blockFor["Output", c_] /; (! $preserveOutputs && $docPageQ && FreeQ[c, GraphicsBox | Graphics3DBox | RasterBox]) :=
     With[{t = tidy @ codeText[c]}, If[t === "", "", "<!-- => " <> t <> " -->"]]
 
-(* A standalone graphic whose cell IS the graphic (BoxData holds only the
-   GraphicsBox, not code) and whose style is an Input/Code cell is an AUTHORED
-   figure - a hand-pasted picture, not regenerable output. Export it to a ".png"
-   beside the ".md" and emit ![]() instead of dropping it (issue #34). With no
-   asset dir (in-memory conversion) there is nowhere to write it, so fall back to
-   the drop. These specific (style + graphic) rules out-sort the generic drops. *)
-figureMd[g_] := If[$n2mAssetDir === None, "",
-    Module[{ref},
+(* A standalone graphic whose cell IS the graphic (BoxData holds only the GraphicsBox, not code) is
+   an AUTHORED figure, a hand-pasted picture, when its style is not one that evaluation writes
+   ($evaluationFigureStyles) or one the converter drops: it becomes ![](...) instead of being
+   dropped (issue #34). The figure is a ".png" beside the ".md", or, in an in-memory conversion
+   with nowhere to write one, a data: URI. A pasted image keeps its own pixels; any other graphic
+   is rendered. The link's title is the cell's style, which MarkdownToNotebook gives the image cell
+   back, so a picture pasted into a Text cell returns as one; an Input/Code figure has no title and
+   returns as MarkdownToNotebook's image cell. These specific (style + graphic) rules out-sort the
+   generic drops. *)
+$evaluationFigureStyles = {"Output", "Print", "Echo", "PrintTemporary", "Message", "MSG"};
+(* a pasted image's metadata (a screenshot's Exif) has no place in a PNG, so it is left out *)
+figureBytes[g_] := ExportByteArray[
+    If[ MatchQ[g, GraphicsBox[TagBox[_RasterBox, _BoxForm`ImageTag, ___], ___]],
+        Replace[ToExpression[g, StandardForm], img_Image :> Image[img, MetaInformation -> None]],
+        RawBoxes[g]
+    ],
+    "PNG"
+]
+figureMd[g_, style_String] := Module[{bytes = figureBytes[g], ref},
+    ref = If[ $n2mAssetDir === None,
+        "data:image/png;base64," <> BaseEncode[bytes],
         $n2mFigCounter += 1;
-        ref = $n2mAssetBase <> "-fig-" <> ToString[$n2mFigCounter] <> ".png";
-        Quiet @ Export[FileNameJoin[{$n2mAssetDir, ref}], RawBoxes[g], "PNG"];
-        "![](" <> ref <> ")"]]
+        With[{name = $n2mAssetBase <> "-fig-" <> ToString[$n2mFigCounter] <> ".png"},
+            With[{stream = OpenWrite[FileNameJoin[{$n2mAssetDir, name}], BinaryFormat -> True]},
+                BinaryWrite[stream, bytes];
+                Close[stream]
+            ];
+            name
+        ]
+    ];
+    "![](" <> ref <> If[style === "", "", " \"" <> style <> "\""] <> ")"
+]
 blockFor["Input" | "Code" | "ExampleInput" | "Program",
-    BoxData[g : (GraphicsBox | Graphics3DBox | RasterBox)[___]]] := figureMd[g]
+    BoxData[g : (GraphicsBox | Graphics3DBox | RasterBox)[___]]] := figureMd[g, ""]
 blockFor["Input" | "Code" | "ExampleInput" | "Program",
-    BoxData[TagBox[g : (GraphicsBox | Graphics3DBox | RasterBox)[___], ___]]] := figureMd[g]
+    BoxData[TagBox[g : (GraphicsBox | Graphics3DBox | RasterBox)[___], ___]]] := figureMd[g, ""]
+blockFor[style_String /; ! MemberQ[$evaluationFigureStyles, style] && ! MemberQ[$dropStyles, style],
+    BoxData[g : (GraphicsBox | Graphics3DBox | RasterBox)[___]]] := figureMd[g, style]
 
-(* Image cells (raster or vector graphics in BoxData) are evaluation output, not
-   source - the markdown twin embeds them as ![]() but the source markdown that
-   produced them is the WL Input cell that evaluated to them. Drop. The TagBox
-   wrapping covers the FE's "Image Placeholder" cell, which the resource
-   templates inject under "Hero Image" / similar slots and is not authored. *)
+(* Image cells (raster or vector graphics in BoxData) in the styles evaluation writes are output,
+   not source: the markdown twin embeds them as ![]() but the source markdown that produced them is
+   the WL Input cell that evaluated to them. Drop. The TagBox wrapping covers the FE's "Image
+   Placeholder" cell, which the resource templates inject under "Hero Image" / similar slots and is
+   not authored. *)
 blockFor[_, BoxData[(GraphicsBox | Graphics3DBox | RasterBox)[___]]] := ""
 blockFor[_, BoxData[TagBox[(GraphicsBox | Graphics3DBox | RasterBox)[___], ___]]] := ""
 
