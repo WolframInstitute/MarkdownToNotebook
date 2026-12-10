@@ -153,18 +153,14 @@ size check that reads the displayed size sees half what you rasterized. Force a
 deterministic size with `ImageResize`, and prefer a near-1:1 image so pixel and
 point measurements agree.
 
-### A `Tabular` shows its table only where dynamic updating is on
-A `Tabular`'s boxes are the front end's `"Tabular"` template, a `PaneSelectorBox`
-on `FEPrivate`DynamicUpdating[]`: the table view where dynamic updating is on,
-the `"Summary"` slot (a row and column count) where it is off. A notebook's
-`DynamicUpdating` is `Automatic`, on for a trusted notebook and off for one
-outside the trusted path (a page opened from a repository or a build folder),
-and a cloud rendering runs without it, so the same page showed the table in one
-place and the summary in another. The converter fills the summary slot of every
-`Tabular` output with a static grid of the same table (the first 20 rows, each
-column formatted by the table view's own display rules), so the page shows the
-table either way; the table view and what the output evaluates back to are
-unchanged.
+### A `Tabular` output is shown as a `Dataset`
+The cloud's notebook renderer, which draws the published pages, shows a `Tabular`
+output only as its row and column count (the `"Tabular"` template's summary), and
+draws an empty box for a `"Tabular"` template any of whose slots were rewritten, so
+no static content can be put inside the template. The converter shows a `Tabular`
+output as `Interpretation[Dataset[Normal[tab]], tab]` instead: every renderer draws
+the `Dataset` as a table with its own formatting (digit blocks, a `Missing`'s dash),
+and the output still evaluates to the `Tabular`.
 
 ## Inline templating (the "Template Input" button)
 

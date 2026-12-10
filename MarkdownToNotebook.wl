@@ -1034,47 +1034,15 @@ typesetOutputForm[res_, opts_] := FirstCase[typesetOutputRules[opts], {p_, form_
 typesetOutputBoxes[res_, StandardForm] := ToBoxes[res, StandardForm]
 typesetOutputBoxes[res_, form_] := Replace[ToBoxes[res, form], b : Except[FormBox[_, form]] :> FormBox[b, form]]
 
-(* A Tabular's boxes are the front end's "Tabular" template, which shows its table view only where
-   dynamic updating is on (a PaneSelectorBox on FEPrivate`DynamicUpdating[]) and its "Summary" slot,
-   a row and column count, everywhere else: a notebook outside the trusted path, a cloud rendering.
-   The summary slot becomes a static grid of the same table, so a page shows the table whether or
-   not its dynamic content runs; the table view, and the expression the boxes read back as (Tabular's
-   MakeExpression reads "Main"), are unchanged. A "TabularRef" box, whose data lives in the session's
-   cache and whose summary holds that cache's UUID, is left alone. *)
-$tabularStaticRows = 20
-tabularStatic[boxes_] := ReplaceAll[boxes,
-    TemplateBox[a_Association, "Tabular", o___] /; MatchQ[Lookup[a, "Main"], TableViewBox[_Tabular, ___]] :>
-        TemplateBox[
-            Replace[Quiet @ Check[tabularStaticGrid @@ a["Main"], $Failed], {g_StyleBox :> Append[a, "Summary" -> g], _ -> a}],
-            "Tabular", o]]
+(* The cloud's notebook renderer, which draws the published pages, shows a Tabular output only as
+   its row and column count, and draws nothing for a "Tabular" template whose slots were changed. A
+   Tabular output is shown instead as the Dataset of its rows, which the cloud, the desktop and the
+   resource system draw as a table with their own formatting, and it still evaluates to the Tabular.
+   A "TabularRef" box, whose data lives in the session's cache, is left alone. *)
+tabularDataset[boxes_] := ReplaceAll[boxes,
+    TemplateBox[a_Association, "Tabular", ___] /; MatchQ[Lookup[a, "Main"], TableViewBox[_Tabular, ___]] :>
+        With[{tab = First[a["Main"]]}, ToBoxes[Interpretation[Dataset[Normal[tab]], tab], StandardForm]]]
 
-tabularStaticGrid[tab_, _, opts___] := Module[{
-    o = KeyMap[If[StringQ[#], #, SymbolName[#]] &, Association[Cases[{opts}, _Rule | _RuleDelayed]]],
-    keys = ColumnKeys[tab], n = Length[tab], rows, rules, aligns, cellBox},
-    rows = Lookup[#, keys] & /@ Normal[tab[1 ;; Min[n, $tabularStaticRows]]];
-    rules = With[{r = Lookup[o, "TableViewBoxItemDisplayRules", <||>]},
-        Table[Join[Lookup[Association[Lookup[r, "ColumnsIndexed", {}]], j, {}], Flatten[{Lookup[r, "Columns", {}]}]], {j, Length[keys]}]];
-    aligns = With[{a = Association[Lookup[Lookup[o, "TableViewBoxAlignment", <||>], "ColumnsIndexed", {}]]},
-        Table[Lookup[a, j, If[AllTrue[rows[[All, j]], NumberQ], Right, Left]], {j, Length[keys]}]];
-    (* a value through its column's display rule, the table view's own formatting (digit blocks, a
-       Missing's form), else its plain boxes; a rule gives boxes (a Missing's) or an expression the
-       table view typesets (a number's NumberForm) *)
-    cellBox[v_, i_, j_] := Replace[SelectFirst[rules[[j]], MatchQ[v, Replace[First[#], s_Symbol :> Blank[s]]] &], {
-        r : (_Rule | _RuleDelayed) :> Replace[Last[r][v, {i, j}], e : Except[_String | (h_Symbol /; StringEndsQ[SymbolName[h], "Box"])[___]] :> ToBoxes[e]],
-        _ :> ToBoxes[v]}];
-    StyleBox[
-        GridBox[
-            Join[
-                {Prepend[StyleBox[ToBoxes[#], FontWeight -> "SemiBold"] & /@ keys, ""]},
-                Table[Prepend[Table[cellBox[rows[[i, j]], i, j], {j, Length[keys]}], StyleBox[ToBoxes[i], FontColor -> GrayLevel[0.5]]], {i, Length[rows]}],
-                If[n > Length[rows], {Prepend[ConstantArray["\[VerticalEllipsis]", Length[keys]], ""]}, {}]
-            ],
-            GridBoxAlignment -> {"Columns" -> Prepend[aligns, Right]},
-            GridBoxBackground -> {"Rows" -> {GrayLevel[0.5, 0.15], {None}}},
-            GridBoxDividers -> {"Columns" -> {{GrayLevel[0.5, 0.35]}}, "Rows" -> {{GrayLevel[0.5, 0.35]}}},
-            GridBoxSpacings -> {"Columns" -> {{0.8}}, "Rows" -> {{0.4}}}],
-        ShowStringCharacters -> False]
-]
 (* what these rules add to the keys of the examples' cached results, which hold the boxes: nothing
    where there is no rule *)
 $exampleSalt = ""
@@ -1824,7 +1792,7 @@ extraOutputOpts[block_] := If[
    "#| input: false". *)
 exampleIO[code_String, outBoxes_, n_Integer, outOpts_List : {}, msgs_List : {}, hideInput : (True | False) : False, prints_List : {}, extraCells_List : {}, outsList_List : Automatic] := Block[{
     inCell = Cell[BoxData[inputBoxes[code]], "Input", CellLabel -> "In[" <> ToString[n] <> "]:= "],
-    printCells = tabularStatic[asPrintCell /@ prints],
+    printCells = tabularDataset[asPrintCell /@ prints],
     msgCells = messageCell /@ msgs,
     outputCells, allOuts
 },
@@ -1838,7 +1806,7 @@ exampleIO[code_String, outBoxes_, n_Integer, outOpts_List : {}, msgs_List : {}, 
     outputCells = MapIndexed[
         With[{label = If[hideInput, Nothing, CellLabel -> "Out[" <> ToString[n] <> If[Length[allOuts] > 1, "@" <> ToString[First[#2]], ""] <> "]" <>
                 Replace[#1, {FormBox[_, form_Symbol] /; form =!= StandardForm :> "//" <> SymbolName[form] <> "= ", _ -> "= "}]]},
-            Cell[BoxData[tabularStatic[#1]], "Output", label, Sequence @@ outOpts]] &,
+            Cell[BoxData[tabularDataset[#1]], "Output", label, Sequence @@ outOpts]] &,
         allOuts];
     Which[
         outputCells === {},
