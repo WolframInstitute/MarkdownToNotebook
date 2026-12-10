@@ -485,6 +485,20 @@ Nikolay Murzin supervises the implementation and documentation. Claude (Anthropi
 
 Each `wl` cell in this section is an explicit `VerificationTest[code, expected, TestID -> …]` expression that becomes one Input cell in the resource's `VerificationTests` slot (the docked *Run Tests* button evaluates them). These are the regressions the converter has hit; `tests.wls` in the repo runs the same cells out-of-band by parsing this section, so the in-notebook button and the CI script run the same assertions from a single source.
 
+A loose list, with blank lines between its items as NotebookToMarkdown writes it, stays one list, so a sub-item after a blank line keeps its nesting:
+
+```wl
+VerificationTest[
+    {
+        Cases[MarkdownToNotebook["- a\n\n  - b\n\n- c\n", "Evaluate" -> False],
+            Cell[c_, s : ("Item" | "Subitem"), ___] :> {s, StringJoin[Cases[{c}, _String, Infinity]]}, Infinity],
+        Count[litParse["1. a\n\n2. b\n"]["Blocks"], KeyValuePattern["Type" -> "List"]]
+    },
+    {{{"Item", "a"}, {"Subitem", "b"}, {"Item", "c"}}, 1},
+    TestID -> "a loose list keeps its nesting"
+]
+```
+
 A `Tabular` output is shown as the `Dataset` of its rows, which the cloud's notebook renderer draws as a table, and still evaluates back to the same `Tabular`, with or without column keys:
 
 ```wl

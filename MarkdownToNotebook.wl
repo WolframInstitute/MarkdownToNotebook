@@ -351,6 +351,12 @@ taskCheckbox[t_String] := Which[
     True, t
 ]
 
+(* A loose list, which NotebookToMarkdown writes and CommonMark reads as one list, has blank lines
+   between its items: a blank line goes on with the list when the next line that is not blank is
+   another of its items, so an indented sub-item after a blank line keeps its nesting. *)
+looseListBlankQ[lines_List, itemQ_] := StringTrim[First[lines]] === "" &&
+    With[{next = SelectFirst[lines, StringTrim[#] =!= "" &, None]}, StringQ[next] && itemQ[next]]
+
 (* ordered list items: "1. ", "2) ", ... (a run of digits, then "." or ")", then a
    space). The marker is dropped; the List block is tagged "Ordered" so it renders
    numbered. *)
@@ -364,6 +370,8 @@ orderedSplit[lines_List, collected_] := With[{line = First[lines]},
         collected =!= {} && listContinuationQ[line],
             orderedSplit[Rest[lines],
                 Prepend[Rest[collected], First[collected] <> " " <> StringTrim[line]]],
+        collected =!= {} && looseListBlankQ[lines, orderedItemQ],
+            orderedSplit[Rest[lines], collected],
         True,
             {Reverse[collected], lines}
     ]
@@ -437,6 +445,8 @@ listSplit[lines_List, collected_] := With[{line = First[lines]},
             listSplit[Rest[lines],
                 Prepend[Rest[collected],
                     MapAt[# <> " " <> StringTrim[line] &, First[collected], 2]]],
+        collected =!= {} && looseListBlankQ[lines, listItemQ],
+            listSplit[Rest[lines], collected],
         True,
             {Reverse[collected], lines}
     ]
