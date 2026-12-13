@@ -469,21 +469,47 @@ tableRowLineQ[line_String] := StringContainsQ[line, "|"] && StringTrim[line] =!=
 tableSepQ[line_String] := StringContainsQ[line, "-"] && StringContainsQ[line, "|"] &&
     StringMatchQ[StringTrim[line], ("|" | ":" | "-" | " ") ..]
 
-(* GitHub-flavored Markdown lets a cell contain a literal `|` by
-   escaping it as `\|` - the backslash protects the pipe from being
-   read as a cell delimiter. We split on UNescaped `|`s by temporarily
-   swapping `\|` for a U+0001 sentinel character (never appears in
-   normal Markdown), splitting on `|`, then swapping the sentinel back
-   to a literal `|` in each cell. *)
-splitTableRow[line_String] := Block[{sentinel = FromCharacterCode[1]},
+(* A row is split on its delimiting "|"s. A "|" is not one when it is escaped,
+   "\|" as GitHub writes a pipe in a cell, or when it is inside a code span
+   (`a | b`, ``a | b``, <code>a | b</code>) or inline math ($|\psi\rangle$,
+   $$...$$), the spans the cell's text is later read with. The scan masks those
+   pipes as U+0001, splits, and turns them back into "|". A "\|" reads as "|"
+   inside the spans too, as on GitHub, so a table writes an absolute value
+   $\|x\|$ and a norm $\lVert x\rVert$. A span counts only when its text starts
+   and ends with a non-space (a "``" span may pad it with one space), its
+   backtick runs are exactly as long as its delimiters, and a closing "$" is not
+   followed by a digit. A span reaching across a cell boundary starts or ends
+   at the spaces around a "|", so neither "$" symbols in two cells ("$5 | $10")
+   nor the context marks of `System`x` | `y` are read as one span. A "$" written
+   against a word on both sides can still pair with one cells away ("per $M |
+   ... | CO2e/$M"), so a row that its spans leave short of the separator row's
+   columns is split on its escaped pipes alone when that comes closer to them. *)
+$tableRowSpan = RegularExpression[StringJoin[
+    "\\\\.",
+    "|<code>.*?</code>",
+    "|(?<!`)``(?!`) ?(?!\\s)(?:(?!``).)+?(?<!\\s) ?(?<!`)``(?!`)",
+    "|(?<!`)`(?![\\s`])[^`]*?(?<![\\s`])`(?!`)",
+    "|\\$\\$(?!\\s)[^$]+?(?<!\\s)\\$\\$",
+    "|\\$(?![\\s$])[^$]*?(?<!\\s)\\$(?!\\d)"]]
+
+$tableRowEscape = RegularExpression["\\\\."]
+
+tableRowCells[line_String, spans_] := Block[{sentinel = FromCharacterCode[1]},
     Map[
         StringReplace[#, sentinel -> "|"] &,
         StringTrim /@ StringSplit[
-            StringReplace[StringTrim[StringTrim[line], "|"], "\\|" -> sentinel],
+            StringTrim[StringReplace[StringTrim[line], spans :> StringReplace["$0", {"\\|" -> sentinel, "|" -> sentinel}]], "|"],
             "|"
         ]
     ]
 ]
+
+splitTableRow[line_String] := tableRowCells[line, $tableRowSpan]
+
+splitTableRow[line_String, ncol_Integer] := First[MinimalBy[
+    {tableRowCells[line, $tableRowSpan], tableRowCells[line, $tableRowEscape]},
+    Abs[Length[#] - ncol] &
+]]
 
 tableSplit[{}, collected_] := {Reverse[collected], {}}
 tableSplit[lines_List, collected_] := If[ tableRowLineQ[First[lines]],
@@ -548,7 +574,7 @@ blockLoop[lines_List, acc_] := Block[{line = First[lines], rest = Rest[lines], s
         ,
         tableRowLineQ[line] && rest =!= {} && tableSepQ[First[rest]],
             split = tableSplit[lines, {}];
-            With[{rows = splitTableRow /@ First[split]},
+            With[{rows = With[{ncol = Length[splitTableRow[First[split][[2]]]]}, splitTableRow[#, ncol] & /@ First[split]]},
                 blockLoop[Last[split], Prepend[acc, <|"Type" -> "Table", "Header" -> First[rows], "Rows" -> Drop[rows, 2]|>]]
             ]
         ,

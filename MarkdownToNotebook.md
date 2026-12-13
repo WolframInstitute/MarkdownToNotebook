@@ -176,7 +176,7 @@ MarkdownToNotebook["See [Range]() and the [Wolfram site](https://www.wolfram.com
 
 ### Lists and tables
 
-`-`, `*`, or `+` lines become bullet items, `1.`/`2.` lines a numbered list, and `- [ ]`/`- [x]` lines a task list (a ballot-box glyph); a GitHub-style pipe table becomes a grid:
+`-`, `*`, or `+` lines become bullet items, `1.`/`2.` lines a numbered list, and `- [ ]`/`- [x]` lines a task list (a ballot-box glyph); a GitHub-style pipe table becomes a grid. A `|` inside a code span or inline math, as in `$|\psi\rangle$`, stays in its cell, and `\|` writes a `|` anywhere else, inside math too, so a norm in a table is written `$\lVert x\rVert$`:
 
 ```wl
 #| screenshot: true
@@ -496,6 +496,35 @@ VerificationTest[
     },
     {{{"Item", "a"}, {"Subitem", "b"}, {"Item", "c"}}, 1},
     TestID -> "a loose list keeps its nesting"
+]
+```
+
+A `|` inside a code span or inline math stays in its table cell, `\|` is a `|` everywhere, and `$` signs in two cells are not read as one span:
+
+```wl
+VerificationTest[
+    Lookup[
+        First[Cases[litParse[StringRiffle[{
+            "| a | b |",
+            "|---|---|",
+            "| `\"QM\"` | Bell state $|\\Phi^+\\rangle$ |",
+            "| `a | b` | ``x || y`` |",
+            "| $\\|x\\|$ | a \\| b |",
+            "| $5 | $10 |",
+            "| `System`x` | `y` |",
+            "| per $M a | CO2e/$M b |"
+        }, "\n"]]["Blocks"], KeyValuePattern["Type" -> "Table"]]],
+        "Rows"
+    ],
+    {
+        {"`\"QM\"`", "Bell state $|\\Phi^+\\rangle$"},
+        {"`a | b`", "``x || y``"},
+        {"$|x|$", "a | b"},
+        {"$5", "$10"},
+        {"`System`x`", "`y`"},
+        {"per $M a", "CO2e/$M b"}
+    },
+    TestID -> "a pipe inside a code span or inline math stays in its table cell"
 ]
 ```
 
