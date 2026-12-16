@@ -2800,12 +2800,24 @@ nestedItemStyle[base_String, d_Integer] := With[
    the "Notes" bullets of a reference page's Details section. The doc stylesheet
    has no Sub-Notes style (no shipped ref page nests with Subitem), so a
    sub-bullet keeps the Notes style and nests by a left margin, the CellMargins
-   idiom the shipped pages use to indent content under a note. *)
-nestedItemMargins[d_Integer] := CellMargins -> {{18 d + Inherited, Inherited}, {2 + Inherited, Inherited}}
+   idiom the shipped pages use to indent content under a note: 18 points more
+   per level, and 2 more above.
+
+   A reference page writes those margins out in full, from the margins its base
+   style has in Reference.nb, the stylesheet a Symbol page has once built and a
+   subtype page has from the start: the cloud's notebook renderer draws a
+   margin of 18 + Inherited as 18, which put a sub-bullet left of its parent.
+   The reference page builders bind $nestedBaseMargins; elsewhere the margins
+   stay relative to the page's own stylesheet. *)
+$referenceNotesMargins = {{40, 24}, {9, 7}}
+$nestedBaseMargins = <||>
+nestedItemMargins[base_String, d_Integer] := CellMargins -> Replace[Lookup[$nestedBaseMargins, base, None], {
+    {{l_, r_}, {t_, b_}} :> {{l + 18 d, r}, {t + 2, b}},
+    _ :> {{18 d + Inherited, Inherited}, {2 + Inherited, Inherited}}}]
 
 nestedItemCell[text_String, base_String, d_Integer] := With[{style = nestedItemStyle[base, d]},
     If[ d > 0 && style === base,
-        Cell[TextData @ inlineTextData[text], style, nestedItemMargins[d]],
+        Cell[TextData @ inlineTextData[text], style, nestedItemMargins[base, d]],
         Cell[TextData @ inlineTextData[text], style]
     ]
 ]
@@ -4715,7 +4727,7 @@ symbolNotebook[data_] := Block[{meta = data["meta"], sections = data["sections"]
        not parse into signature+description pairs (e.g. no recognisable head
        before the args). *)
     usagePairs = usageLines[sections];
-    notes = detailsCells[sections, "NotesSubsection"];
+    notes = Block[{$nestedBaseMargins = <|"Notes" -> $referenceNotesMargins|>}, detailsCells[sections, "NotesSubsection"]];
     nb = fillDocString[nb, "ObjectName", name];
     (* the front matter's Keywords fill the template's Keywords cells, which the documentation
        build reads a page's keywords from, for its metadata and the search index *)
@@ -5859,7 +5871,8 @@ refSubtypeNotebook[type_String, data_] := Block[{
 },
     name = Lookup[meta, "Name", Lookup[meta, "Title", ""]];
     subStyle = Lookup[cfg, "SubsectionStyle", "Subsection"];
-    tagged = Map[refChunkCells[type, cfg, subStyle, #] &, refSectionChunks[data["blocks"]]];
+    tagged = Block[{$nestedBaseMargins = <|"Notes" -> $referenceNotesMargins|>},
+        Map[refChunkCells[type, cfg, subStyle, #] &, refSectionChunks[data["blocks"]]]];
     sectionStyles = Append[Values[cfg["SectionStyles"]], cfg["DefaultSectionStyle"]];
     setDocMetadata[
         Notebook[Join[
