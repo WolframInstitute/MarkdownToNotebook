@@ -819,7 +819,7 @@ $knownBlockStyles = {
     "ServiceSubsection", "DeviceSubsection", "InterpreterSection", "EntitySection",
     "ProgramSection", "ProgramSubsection", "WorkflowGuideSection",
     "WorkflowPlatform", "WorkflowHeader", "WorkflowStep",
-    "ServiceAbstract", "DeviceAbstract", "WorkflowDescription", "WorkflowText",
+    "ServiceAbstract", "DeviceAbstract", "EntityAbstract", "WorkflowDescription", "WorkflowText",
     "WorkflowParenthetical", "WorkflowGuideText", "WorkflowGuideEntry", "WeakDivider",
     "ObjectNameAlt", "CharacterName", "DeviceSubtitle", "WorkflowTitle", "WorkflowGuideTitle",
     "Input", "Code", "ExampleInput", "Program",
@@ -1013,7 +1013,7 @@ blockFor[("ImportExportSection" | "NotebookInterfaceSection" | "ElementsSection"
     "ProgramSection" | "WorkflowGuideSection" | "WorkflowPlatform" |
     "WorkflowHeader"), c_] := headingMd[2, c]
 blockFor["ProgramSubsection" | "WorkflowStep", c_] := headingMd[3, c]
-blockFor["ServiceAbstract" | "DeviceAbstract" | "WorkflowDescription" |
+blockFor["ServiceAbstract" | "DeviceAbstract" | "EntityAbstract" | "WorkflowDescription" |
     "WorkflowText" | "WorkflowGuideText", c_] := tidy @ inlineMd[c]
 blockFor["WorkflowParenthetical", c_] := "> " <> tidy @ inlineMd[c]
 blockFor["WeakDivider", _] := "---"

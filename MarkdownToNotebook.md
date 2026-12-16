@@ -1456,6 +1456,21 @@ VerificationTest[
 ]
 ```
 
+A `PrintTemporary` cell, such as the progress monitor `EntityValue` opens while it fetches, is gone from a notebook once the evaluation ends, so the page does not keep it; a cell printed with `CellPrint` stays:
+
+```wl
+VerificationTest[
+    With[{nb = MarkdownToNotebook[
+        "## A\n\n```wl\nCellPrint[Cell[\"working\", \"PrintTemporary\"]]; CellPrint[Cell[\"kept\", \"Text\"]]; 1 + 1\n```\n",
+        "UseCache" -> False]},
+        {Count[nb, Cell[_, "PrintTemporary", ___], Infinity],
+         Count[nb, Cell["kept", "Text", ___], Infinity],
+         Count[nb, Cell[BoxData["2"], "Output", ___], Infinity]}],
+    {0, 1, 1},
+    TestID -> "a PrintTemporary cell is not kept on the page; a CellPrint cell is"
+]
+```
+
 An example-output cache entry whose boxes embed a raw format-wrapper expression (a `TraditionalForm[...]` inside an `Interpretation` / `Manipulate` / `DynamicModule` output) round-trips through the persistent cache: it is stored as WXF bytes, so `Put` cannot render it as un-reparseable 2D text and force the whole document to permanently cache-miss:
 
 ```wl
@@ -1839,6 +1854,23 @@ VerificationTest[
          Count[nb, Cell[_, "ExtendedExamplesSection", ___], Infinity]}],
     {0, {"Scope", "Authentication"}, 1},
     TestID -> "subtype page: extra example sections are ExampleSection groups under More Examples (issue #99)"
+]
+```
+
+An Entity page's abstract is in Reference.nb's own `EntityAbstract` style, and NotebookToMarkdown reads it back as the paragraph under the title. The "More Examples" header of a reference subtype is a plain cell: the Symbol template's header draws its opener with a template that only the Symbol page's stylesheet defines, so on these Reference.nb pages it rendered as an unknown-template box:
+
+```wl
+VerificationTest[
+    With[{nb = MarkdownToNotebook[
+        "---\nTemplate: Entity\nName: E\nPaclet: X/Y\nContext: X`\nURI: X/Y/ref/entity/E\n---\n\nAn entity type.\n\n## Examples\n\n### Basic Examples\n\n```wl\n1 + 1\n```\n\n### Scope\n\n```wl\n2 + 2\n```\n",
+        "Evaluate" -> False]},
+        {Count[nb, Cell[_, "EntityAbstract", ___], Infinity],
+         Count[nb, Cell[_, "Usage", ___], Infinity],
+         Cases[nb, Cell[t_, "ExtendedExamplesSection", ___] :> t, Infinity],
+         FreeQ[nb, "MoreInfoOpenerButtonTemplate"],
+         With[{md = NotebookToMarkdown[nb]}, StringContainsQ[md, "An entity type."] && StringFreeQ[md, "## Usage"]]}],
+    {1, 0, {"More Examples"}, True, True},
+    TestID -> "Entity page: EntityAbstract abstract round-trips; subtype More Examples header is a plain cell"
 ]
 ```
 
