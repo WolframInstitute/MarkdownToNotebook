@@ -1543,7 +1543,11 @@ annotateOutputs[blocks_List, hashes_List, outputs_] := Block[{i = 0, walk},
                 {outsList, msgs, prints, cellsExtra} = Which[
                     AssociationQ[entry] && KeyExistsQ[entry, "outs"],
                         {entry["outs"], Lookup[entry, "msgs", {}],
-                         Lookup[entry, "prints", {}], Lookup[entry, "cells", {}]},
+                         Lookup[entry, "prints", {}],
+                         (* a "PrintTemporary" cell, such as a progress monitor's, is
+                            gone from a notebook once its evaluation ends, so the
+                            page does not keep it either *)
+                         DeleteCases[Lookup[entry, "cells", {}], Cell[_, "PrintTemporary", ___]]},
                     AssociationQ[entry] && KeyExistsQ[entry, "out"],
                         {{entry["out"]}, Lookup[entry, "msgs", {}],
                          Lookup[entry, "prints", {}], {}},
@@ -5610,7 +5614,7 @@ $refSubtypeConfig = <|
     |>,
     "Entity" -> <|
         "EntityType" -> "Entity",
-        "AbstractStyle" -> "Usage",
+        "AbstractStyle" -> "EntityAbstract",
         "DefaultSectionStyle" -> "EntitySection",
         "SectionStyles" -> <||>,
         "ExtraLinkSections" -> {
@@ -5794,13 +5798,11 @@ styleLevelFunction[levels_List] := Function[cell,
    inside their section as its own subsections. *)
 exampleSectionCell[title_String] :=
     Cell[BoxData[InterpretationBox[Cell[title, "ExampleSection"], $Line = 0; Null]], "ExampleSection"]
-(* the header as the Symbol template ships it - opener button included - which is
-   the form DocumentationBuild is known to accept *)
-extendedExamplesHeader[] := extendedExamplesHeader[] = Replace[
-    FirstCase[Quiet @ docTemplate["FunctionBaseTemplateExt.nb"],
-        c : Cell[_, "ExtendedExamplesSection", ___] :> c, Missing[], Infinity],
-    {c_Cell :> DeleteCases[c, (CellID | ExpressionUUID | CellChangeTimes) -> _],
-     _ -> Cell["More Examples", "ExtendedExamplesSection", CellTags -> "ExtendedExamples"]}]
+(* a plain header: the Symbol template's own header draws its opener button with
+   the MoreInfoOpenerButtonTemplate TemplateBox, which only the Symbol page's
+   FunctionPageStylesExt.nb defines, so on these Reference.nb pages it would
+   render as an unknown-template box beside the title *)
+$extendedExamplesHeader = Cell["More Examples", "ExtendedExamplesSection", CellTags -> "ExtendedExamples"]
 
 refExampleGroups[blocks_List] := Module[{heads, lvl, cuts, runs, primary, extended},
     heads = Select[blocks, #["Type"] === "Heading" &];
@@ -5820,7 +5822,7 @@ refExampleGroups[blocks_List] := Module[{heads, lvl, cuts, runs, primary, extend
             exampleContent[primary, "ExampleText"]], Open]]},
         If[ extended === {}, {},
             {Cell[CellGroupData[Join[
-                {extendedExamplesHeader[]},
+                {$extendedExamplesHeader},
                 Map[Cell[CellGroupData[
                     Prepend[exampleContent[Rest[#], "ExampleText"], exampleSectionCell[First[#]["Text"]]],
                     Open]] &, extended]], Open]]}]
