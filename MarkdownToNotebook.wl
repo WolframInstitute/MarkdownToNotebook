@@ -5627,6 +5627,7 @@ $refSubtypeConfig = <|
     "Entity" -> <|
         "EntityType" -> "Entity",
         "AbstractStyle" -> "EntityAbstract",
+        "BuildAbstractStyle" -> "TextUsage",
         "DefaultSectionStyle" -> "EntitySection",
         "SectionStyles" -> <||>,
         "ExtraLinkSections" -> {
@@ -5865,6 +5866,17 @@ refChunkCells[type_String, cfg_, subStyle_String, {heading_, blocks_}] := Block[
     ]
 ]
 
+(* DocumentationBuild takes every cell of the title's group but the title and a Usage cell as the
+   page's notes, a closed "Details" section, except the one cell its build style marks: an Entity
+   page's TextUsage cell, which it makes the page's EntityAbstract under the title. The abstract's
+   first cell carries that style after its own, which the authoring stylesheet draws. *)
+buildAbstractCells[cells_List, cfg_] := With[{
+    extra = Lookup[cfg, "BuildAbstractStyle", None],
+    pos = FirstPosition[cells, Cell[_, cfg["AbstractStyle"], ___], None, {1}]
+},
+    If[ extra === None || pos === None, cells, MapAt[Insert[#, extra, 3] &, cells, pos]]
+]
+
 refSubtypeNotebook[type_String, data_] := Block[{
     meta = data["meta"], cfg = $refSubtypeConfig[type], name, subStyle,
     tagged, sectionStyles, $refCounter = 0
@@ -5883,7 +5895,7 @@ refSubtypeNotebook[type_String, data_] := Block[{
                inside it) *)
             {Cell[CellGroupData[Join[
                 refTitleCells[type, meta, name],
-                Catenate @ Cases[tagged, ("abstract" -> cells_) :> cells]
+                buildAbstractCells[Catenate @ Cases[tagged, ("abstract" -> cells_) :> cells], cfg]
             ], Open]]},
             (* each body section is its own group, subsections nested inside *)
             nestCells[
