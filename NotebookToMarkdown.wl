@@ -1284,10 +1284,13 @@ commentMd[c : Cell[content_, style_String, opts___]] := Module[{who, when, body,
         "> ", StringReplace[body, "\n" -> "\n> "]]
 ]
 
-(* 18 points of left margin per nesting level, matching nestedItemMargins *)
+(* 18 points of left margin per nesting level, matching nestedItemMargins: relative to the
+   stylesheet's margin, or, as a reference page writes it, past Reference.nb's Notes margin of 40 *)
 marginIndentDepth[opts_List] := Replace[
     FirstCase[opts, (CellMargins -> {{l_, _}, _}) :> l, None],
-    {Plus[n_?NumericQ, Inherited] :> Round[n/18], _ -> 0}
+    {Plus[n_?NumericQ, Inherited] :> Round[n/18],
+     l_Integer /; l > 40 && Mod[l - 40, 18] === 0 :> Quotient[l - 40, 18],
+     _ -> 0}
 ]
 $cellIndentDepth = 0
 walkCells[cells_List] := DeleteCases[Flatten[{walkCell /@ cells}], "" | Null]

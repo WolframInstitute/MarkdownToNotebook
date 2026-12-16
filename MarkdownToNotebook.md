@@ -499,6 +499,23 @@ VerificationTest[
 ]
 ```
 
+A sub-bullet of a reference page's Details keeps the `Notes` style and nests by its left margin, written out in full from the `Notes` margins of Reference.nb, the stylesheet a built page has: the cloud's notebook renderer draws a margin of `18 + Inherited` as 18 points, which put the sub-bullet left of its parent. NotebookToMarkdown reads the depth back from the margin:
+
+```wl
+VerificationTest[
+    Module[{symbol, entity, margins},
+        symbol = MarkdownToNotebook["---\nTemplate: Symbol\nName: F\nPaclet: X/Y\nContext: X`\nURI: X/Y/ref/F\n---\n\n# F\n\n## Usage\n\n`F[x]` gives x.\n\n## Details\n\n- a\n  - b\n- c\n", "Evaluate" -> False];
+        entity = MarkdownToNotebook["---\nTemplate: Entity\nName: E\nPaclet: X/Y\nContext: X`\nURI: X/Y/ref/entity/E\n---\n\nAn entity type.\n\n## Details\n\n- a\n  - b\n    - b2\n- c\n", "Evaluate" -> False];
+        margins[nb_] := Cases[nb, Cell[t_, "Notes", o___] :> {StringJoin[Cases[{t}, _String, Infinity]], Lookup[{o}, CellMargins, None]}, Infinity];
+        {margins[symbol], margins[entity],
+         margins[MarkdownToNotebook[NotebookToMarkdown[entity], "Evaluate" -> False]] === margins[entity]}],
+    {{{"a", None}, {"b", {{58, 24}, {11, 7}}}, {"c", None}},
+     {{"a", None}, {"b", {{58, 24}, {11, 7}}}, {"b2", {{76, 24}, {11, 7}}}, {"c", None}},
+     True},
+    TestID -> "a reference page's nested Details bullet has absolute margins; the depth round-trips"
+]
+```
+
 A `|` inside a code span or inline math stays in its table cell, `\|` is a `|` everywhere, and `$` signs in two cells are not read as one span:
 
 ```wl
