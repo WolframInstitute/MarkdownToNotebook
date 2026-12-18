@@ -3552,24 +3552,40 @@ docContextList[meta_] := DeleteDuplicates @ DeleteCases[
    since DocumentationBuild reads the cell as one expression and drops a cell of two lines.
    Global`, which a page lists so its examples' Global` symbols print unqualified, is on every
    reader's $ContextPath already and is no package to load. *)
-exampleInitCode[meta_] := StringRiffle[("Needs[\"" <> # <> "\"]") & /@ loadedContexts[meta], "; "]
+exampleInitCode[meta_] := needsCode[loadedContexts[meta]]
+
+needsCode[contexts_List] := StringRiffle[("Needs[\"" <> # <> "\"]") & /@ contexts, "; "]
 
 (* the contexts a reader's examples load *)
 loadedContexts[meta_] := DeleteCases[docContextList[meta], "Global`"]
 
+(* the contexts an input's boxes load with Needs["context"] *)
+neededContexts[boxes_] := Cases[boxes,
+    RowBox[{"Needs", "[", s_String /; StringMatchQ[s, "\"" ~~ ___ ~~ "\""], "]"}] :> StringTake[s, {2, -2}],
+    {0, Infinity}]
+
 (* A tutorial loads its contexts as DocumentationBuild loads a reference page's, which it does
    for no tutorial: a visible Needs input before the first example, and a CellProlog on every
-   input that loads them, so an example a reader evaluates first finds them loaded. An example
-   group that shows only some of its cells, as "#| collapse: input" and a mermaid diagram do,
-   names them by position, so the Needs input goes before that group, not into it. *)
-tutorialLoads[body_List, meta_] := With[{contexts = loadedContexts[meta]},
-    If[ contexts === {} || FreeQ[body, Cell[_, "Input", ___]],
+   input that loads them, so an example a reader evaluates first finds them loaded. The Needs
+   input names only the contexts the first example does not load itself, and is left out when
+   that example loads them all, so a tutorial that starts with its own Needs shows it once. An
+   example group that shows only some of its cells, as "#| collapse: input" and a mermaid diagram
+   do, names them by position, so the Needs input goes before that group, not into it. *)
+tutorialLoads[body_List, meta_] := With[{contexts = loadedContexts[meta], first = FirstPosition[body, Cell[_, "Input", ___]]},
+    If[ contexts === {} || MissingQ[first],
         body,
-        Insert[
-            body /. Cell[b_, "Input", o___] :> Cell[b, "Input", o, CellProlog :> Scan[Needs, contexts]],
-            Cell[BoxData[inputBoxes[exampleInitCode[meta]]], "Input", CellProlog :> Scan[Needs, contexts]],
-            With[{first = FirstPosition[body, Cell[_, "Input", ___]]},
-                If[ Length[first] > 3 && MatchQ[Extract[body, Drop[first, -2]], CellGroupData[_, _List]], Drop[first, -3], first]]
+        With[{
+            withProlog = body /. Cell[b_, "Input", o___] :> Cell[b, "Input", o, CellProlog :> Scan[Needs, contexts]],
+            missing = DeleteCases[contexts, Alternatives @@ neededContexts[Extract[body, first]]]
+        },
+            If[ missing === {},
+                withProlog,
+                Insert[
+                    withProlog,
+                    Cell[BoxData[inputBoxes[needsCode[missing]]], "Input", CellProlog :> Scan[Needs, contexts]],
+                    If[Length[first] > 3 && MatchQ[Extract[body, Drop[first, -2]], CellGroupData[_, _List]], Drop[first, -3], first]
+                ]
+            ]
         ]
     ]
 ]

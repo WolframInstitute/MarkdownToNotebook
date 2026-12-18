@@ -1369,6 +1369,25 @@ VerificationTest[
 ]
 ```
 
+The `Needs` input names only the contexts the first example does not load itself, so a tutorial whose first example starts with its own `Needs` shows it once:
+
+```wl
+VerificationTest[
+    Map[
+        Function[md, Cases[
+            MarkdownToNotebook["---\nTemplate: TechNote\nURI: P/Q/tutorial/T\nContext: P`Q`\nContextPath: [R`S`]\nPaclet: P/Q\n---\n\n## A\n\n```wl\n" <> md <> "\n```\n\n```wl\n2 + 2\n```\n", "Evaluate" -> False],
+            Cell[BoxData[b_], "Input", ___, CellProlog :> _, ___] :> Cases[b, RowBox[{"Needs", "[", s_String, "]"}] :> s, {0, Infinity}], Infinity]],
+        {"Needs[\"P`Q`\"]\nNeeds[\"R`S`\"]\nf[1]", "Needs[\"P`Q`\"]\nf[1]", "f[1]"}
+    ],
+    {
+        {{"\"P`Q`\"", "\"R`S`\""}, {}},
+        {{"\"R`S`\""}, {"\"P`Q`\""}, {}},
+        {{"\"P`Q`\"", "\"R`S`\""}, {}, {}}
+    },
+    TestID -> "a tutorial whose first example loads its contexts gets no second Needs input, and one for the contexts it leaves out"
+]
+```
+
 `Global`` in `ContextPath:` puts `Global`` on the examples' path, so the symbols they make there print unqualified, and adds no `Needs["Global`"]` to the `ExampleInitialization` cell, since `Global`` is no package and is on every reader's path already:
 
 ```wl
