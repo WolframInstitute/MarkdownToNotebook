@@ -296,7 +296,7 @@ MarkdownToNotebook["## Squares\n\n```wl\nRange[5]^2\n```", "Evaluate" -> False]
 
 Controls when the per-document evaluation context is reset while example cells are run in sequence. A reset clears every symbol the document has defined in its private `MTNB$…` context and `ClearSystemCache[]`s, and the cumulative-hash chain that the example cache is keyed by also restarts - so cache validity is local to one section instead of the whole notebook. The host session's `Global`` context is never touched.
 
-- `"EvaluateSeparator" -> Automatic` *(default)* - a tutorial (`TechNote`), an `Overview` page or a `ComputationalEssay` is one narrative whose later sections use what earlier ones define, so it runs in one context, as with `None`. Every other document resets at every `---` thematic break and at every heading (at any level), so each (sub)section starts with a clean context. Two cells under the same heading share state; the next heading or `---` wipes it. What a `## Definition`, `## Content` or `## Initialization` section defines stays for every later section, and the example cache keys follow that section's code. A name that an earlier section gives a value and a later one reads has no value there; the conversion reports it with `MarkdownToNotebook::section`, naming the heading and the names, and keeps that cell out of the example cache. A name the later section binds, as a pattern, an iterator or a local variable, or only tests with `ValueQ` or clears, is not reported, nor is one the earlier section only mentioned.
+- `"EvaluateSeparator" -> Automatic` *(default)* - a tutorial (`TechNote`), an `Overview` page, a `ComputationalEssay` or a `BlogEssay` is one narrative whose later sections use what earlier ones define, so it runs in one context, as with `None`. Every other document resets at every `---` thematic break and at every heading (at any level), so each (sub)section starts with a clean context. Two cells under the same heading share state; the next heading or `---` wipes it. What a `## Definition`, `## Content` or `## Initialization` section defines stays for every later section, and the example cache keys follow that section's code. A name that an earlier section gives a value and a later one reads has no value there; the conversion reports it with `MarkdownToNotebook::section`, naming the heading and the names, and keeps that cell out of the example cache. A name the later section binds, as a pattern, an iterator or a local variable, or only tests with `ValueQ` or clears, is not reported, nor is one the earlier section only mentioned.
 - `"EvaluateSeparator" -> None` - never reset; the whole notebook shares one context and one cumulative-hash chain. This is the historical M2N behaviour and is useful when one section depends on a symbol defined further up.
 - `"EvaluateSeparator" -> All` - reset before *every* executable cell. Each cell runs in a fresh context and its cache key depends only on its own code (so two cells with identical text always cache-hit, but neither can see definitions from prior cells).
 
@@ -418,6 +418,18 @@ The `ComputationalEssay` template fills the Wolfram [Computational Essay](https:
 #| tear: 200
 MarkdownToNotebook["https://raw.githubusercontent.com/WolframInstitute/MarkdownToNotebook/refs/heads/main/examples/ComputationalEssay/PiIsMostlyRandom.md"]
 ```
+
+### Blog Essay
+
+The `BlogEssay` template is for an essay whose code makes its pictures, as on [Stephen Wolfram Writings](https://writings.stephenwolfram.com): readers see the picture, and a click copies the code that reproduces it. The frontmatter gives `Name` (or `Title`), `Author`, `Date`, `Description`, `Notice` (a boxed paragraph above the title) and `Stripe` (the line that says what a click does). A code cell with an output is a figure with its input hidden, and these options say more about it:
+
+- `#| figure: name` names a figure, and `#| figure: hero` marks the wide picture that opens the page
+- `#| alt: text` describes the picture
+- `#| collapse: none` shows the code too
+- `#| role: helper` is a cell of definitions the figures use; with `#| file: path` they come from a file
+- `#| role: prelude` is the code that a copied figure starts with, such as [Needs]()
+
+The notebook reads as the essay does, and keeps these values in the `TaggingRules` of its cells, under `"BlogEssay"`, for a program that makes the web page from it. The [How Random Is Pi?](https://github.com/WolframInstitute/MarkdownToNotebook/blob/main/examples/BlogEssay/PiIsMostlyRandom.md) sample uses each of them but the prelude.
 
 ### Book
 
@@ -1412,6 +1424,37 @@ VerificationTest[
     ],
     {{"Default.nb", "Light"}, True, {"Title", "Author", "Section", "Text", "Input"}},
     TestID -> "ComputationalEssay: a finished notebook on Default.nb, without the template's TaggingRules or toolbar"
+]
+```
+
+A blog essay hides the code of its figures and says in `TaggingRules` what each cell is for; `collapse: none` shows the code, a helper is a closed initialization cell, and code that is not evaluated is marked so:
+
+```wl
+VerificationTest[
+    With[{nb = MarkdownToNotebook["---\nTemplate: BlogEssay\nName: Unused\nTitle: A Title\nDate: 2026\nNotice: Only a *draft*.\n---\n\n```wl\n#| role: helper\nsquare[x_] := x^2\n```\n\n```wl\n#| figure: hero\n#| alt: Nine\nsquare[3]\n```\n\n## A Section\n\n```wl\n#| figure: four\n#| collapse: none\nsquare[2]\n```\n\n```wl\nsquare[5]\n```\n\n```wl\n#| eval: false\nsquare[6]\n```\n", "UseCache" -> False]},
+        {Cases[nb, (TaggingRules -> v_) :> v["BlogEssay"], {1}],
+            Cases[nb, Cell[_, s_String, o___] :> {s, FirstCase[{o}, (TaggingRules -> v_) :> Normal[v["BlogEssay"]], None]}, {2}],
+            Cases[nb, Cell[CellGroupData[{Cell[_, "Input", o___], Cell[_, "Output", ___]}, state_]] :>
+                {state, FirstCase[{o}, (TaggingRules -> v_) :> Normal[v["BlogEssay"]], None]}, Infinity],
+            Cases[nb, Cell[_, "Input", ___, CellOpen -> False, ___], {2}] === Cases[nb, Cell[_, "Input", ___, InitializationCell -> True, ___], {2}],
+            FreeQ[nb, CellLabel]}
+    ],
+    {{<|"Title" -> "A Title", "Date" -> "2026", "Notice" -> "Only a *draft*.", "Stripe" -> "Click any diagram to get Wolfram Language code to reproduce it."|>},
+        {{"Notice", None}, {"Title", None}, {"Date", None}, {"Input", {"Role" -> "Helper"}}, {"Section", None}, {"Input", {"Role" -> "Code"}}},
+        {{{2}, {"Role" -> "Hero", "Alt" -> "Nine"}}, {Open, {"Role" -> "Figure", "Name" -> "four"}}, {{2}, {"Role" -> "Figure"}}},
+        True, True},
+    TestID -> "BlogEssay: figures hide their code, and TaggingRules give the page's values and each cell's role"
+]
+```
+
+A role that is not `helper` or `prelude` gives a message, since the cell's code would otherwise reach the page unnoticed:
+
+```wl
+VerificationTest[
+    Cases[MarkdownToNotebook["---\nTemplate: BlogEssay\nTitle: T\n---\n\n```wl\n#| role: helpr\n#| eval: false\n1\n```\n"], Cell[_, "Input", o___] :> FreeQ[{o}, CellOpen], Infinity],
+    {True},
+    {MarkdownToNotebook::blogrole},
+    TestID -> "BlogEssay: an unknown role gives a message"
 ]
 ```
 

@@ -703,3 +703,24 @@ VerificationTest[
     TestID -> "a picture in a Text cell becomes an image link titled with its style; an Output picture drops"
 ]
 ```
+
+A blog essay's page values go back to the frontmatter and its cells' roles to `#|` lines, so that a rebuilt essay shows and hides the same code and runs no more of it:
+
+```wl
+VerificationTest[
+    With[{tag = TaggingRules -> <|"BlogEssay" -> #|> &, image = BoxData[ToBoxes[Image[{{0, 1}, {1, 0}}]]]},
+        With[{md = NotebookToMarkdown[Notebook[{
+            Cell["Only a draft.", "Notice"], Cell["A Title", "Title"], Cell["2026", "Date"],
+            Cell[BoxData["f"], "Input", tag[<|"Role" -> "Helper"|>], CellOpen -> False],
+            Cell[CellGroupData[{Cell[BoxData["a"], "Input", tag[<|"Role" -> "Hero", "Alt" -> "One"|>]], Cell[BoxData["1"], "Output"]}, {2}]],
+            Cell[CellGroupData[{Cell[BoxData["b"], "Input", tag[<|"Role" -> "Figure", "Name" -> "two"|>]], Cell[BoxData["2"], "Output"]}, Open]],
+            Cell[BoxData["c"], "Input", tag[<|"Role" -> "Code"|>]],
+            Cell[image, "Output", tag[<|"Role" -> "Image", "Alt" -> "Four pixels"|>]]
+        }, tag[<|"Title" -> "A Title", "Date" -> "2026", "Notice" -> "Only a *draft*.", "Stripe" -> "Click."|>]]]},
+            {StringTrim[First[StringSplit[md, "![Four pixels](data:image/png;base64,"]]], StringCount[md, "![Four pixels]("]}
+        ]
+    ],
+    {"---\nTemplate: BlogEssay\nName: A Title\nDate: 2026\nNotice: Only a *draft*.\nStripe: Click.\n---\n\n```wl\n#| role: helper\nf\n```\n\n```wl\n#| figure: hero\n#| alt: One\na\n```\n\n```wl\n#| figure: two\n#| collapse: none\nb\n```\n\n```wl\n#| eval: false\nc\n```", 1},
+    TestID -> "BlogEssay: the page's values return to the frontmatter and the cells' roles to #| lines"
+]
+```

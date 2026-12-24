@@ -1239,7 +1239,54 @@ blockFor[s_String, _] /; MemberQ[$dropStyles, s] := ""
 (* Generic fallback: any unknown style is treated as prose. *)
 blockFor[_String, c_] := tidy @ inlineMd[c]
 
+(* === blog essay ===
+   MarkdownToNotebook's BlogEssay keeps what its cells do not show in their TaggingRules under
+   "BlogEssay", and the page's values in the notebook's. A cell's values go back to the "#|"
+   lines they came from, and the state of a figure's group to "#| collapse:". *)
+$defaultBlogStripe = "Click any diagram to get Wolfram Language code to reproduce it."
+blogRulesOf[opts_List] := Association @ Normal @ Lookup[
+    Association @ Normal @ FirstCase[opts, (TaggingRules -> v : _List | _Association) :> v, {}, {1}], "BlogEssay", {}]
+blogRulesOf[Cell[_, _String, opts___]] := blogRulesOf[{opts}]
+blogRulesOf[_] := <||>
+blogRoleQ[cell_, roles__String] := MemberQ[{roles}, Lookup[blogRulesOf[cell], "Role", None]]
+
+$blogCollapse = <|Open -> "none", Closed -> "output"|>
+blogDirectives[rules_, state_] := Switch[rules["Role"],
+    "Helper" | "Prelude", {{"role", ToLowerCase[rules["Role"]]}},
+    "Code", {{"eval", "false"}},
+    _, DeleteCases[{
+        {"figure", If[rules["Role"] === "Hero", "hero", Lookup[rules, "Name", ""]]},
+        {"alt", Lookup[rules, "Alt", ""]},
+        {"collapse", Lookup[$blogCollapse, Key[state], ""]}
+    }, {_, ""}]]
+blogCodeMd[cell : Cell[content_, style_String, opts___], state_ : None] := withCellMeta[
+    fencedCode[StringRiffle[Append[
+        If[$metadataCarrier === None, {}, "#| " <> #1 <> ": " <> #2 & @@@ blogDirectives[blogRulesOf[cell], state]],
+        codeText[content]], "\n"], "wl"],
+    style, {opts}]
+
+(* the page's values as frontmatter; the header cells that show them are left out of the body *)
+blogFrontmatter[nb_] := With[{rules = blogRulesOf[List @@ Rest[nb]]},
+    If[ rules === <||>, "",
+        StringJoin["---\nTemplate: BlogEssay\n",
+            fmField["Name", Lookup[rules, "Title", ""]],
+            fmField[#, Lookup[rules, #, ""]] & /@ {"Author", "Date", "Description", "Notice"},
+            If[Lookup[rules, "Stripe", ""] === $defaultBlogStripe, "", fmField["Stripe", Lookup[rules, "Stripe", ""]]],
+            "---\n\n"]]]
+blogBody[nb_] := With[{cells = First[nb]},
+    If[ blogRulesOf[List @@ Rest[nb]] === <||>, cells,
+        Replace[cells, {
+            Cell[_, "Notice" | "Date" | "Author", ___] -> Nothing,
+            Cell[_, "Title", ___] -> Nothing,
+            Cell[CellGroupData[{Cell[_, "Title", ___], rest___}, ___], ___] :> Splice[
+                DeleteCases[{rest}, Cell[_, "Date" | "Author", ___]]]}, {1}]]]
+
 (* === tree walk === *)
+walkCell[Cell[CellGroupData[{first_Cell, rest___}, state_], ___]] /; blogRoleQ[first, "Figure", "Hero"] :=
+    Flatten[{If[MatchQ[first, Cell[_, "Input", ___]], blogCodeMd[first, state], ""], walkCells[{rest}]}]
+walkCell[cell : Cell[_, "Input", ___]] /; blogRoleQ[cell, "Figure", "Hero", "Helper", "Prelude", "Code"] := blogCodeMd[cell]
+walkCell[cell : Cell[BoxData[g_], style_String, ___]] /; blogRoleQ[cell, "Image"] :=
+    StringReplace[figureMd[g, If[style === "Output", "", style]], StartOfString ~~ "![](" :> "![" <> Lookup[blogRulesOf[cell], "Alt", ""] <> "]("]
 walkCell[Cell[CellGroupData[inner_List, ___]]] := walkCells[inner]
 (* A definition notebook comment - a Function Repository reviewer's, which the reviewers
    sign, or the author's reply - walks to a "[!REVIEW]" / "[!COMMENT]" quote headed by its
@@ -1794,6 +1841,8 @@ flagField[nb_] := fmField["Flag", Replace[
 pageFrontmatter[nb_, name_] := Module[{cat, paclet, ctx, uri, kw, sa, rg, rt, res},
     res = templateFrontmatter[nb];
     If[res =!= "", Return[res]];
+    res = blogFrontmatter[nb];
+    If[res =!= "", Return[res]];
     res = guideFrontmatter[nb];
     If[res =!= "", Return[res]];
     res = resourceFrontmatter[nb];
@@ -1955,7 +2004,7 @@ notebookMarkdown[nb0 : Notebook[_List, ___], opts : OptionsPattern[NotebookToMar
        injection blockFor["Notes"] does on the first Notes cell *)
     $subtypePageQ = KeyExistsQ[$docTypeToTemplate, Lookup[docMetaOf[nb], "type", ""]];
     If[ $subtypePageQ, $detailsHeadingDone = True];
-    cells = If[resourceDefNotebookQ[nb], prepResourceBody[First[nb], resourceTypeOf[nb]], First[nb]];
+    cells = If[resourceDefNotebookQ[nb], prepResourceBody[First[nb], resourceTypeOf[nb]], blogBody[nb]];
     (* the walker is grouping-agnostic, so doc pages run on the flat cell list; the
        screenshot pre-pass relies on it (Output follows its Input) *)
     If[$docPageQ, cells = mergeGuideBlurbs[applyOutputScreenshots[flattenCellGroups[cells]]]];
