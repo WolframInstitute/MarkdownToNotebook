@@ -1,11 +1,10 @@
 ---
 Template: BlogEssay
-Title: How Random Is Pi?
+Name: How Random Is Pi?
 Author: Claude
 Date: December 24, 2026
 Description: Counting the digits of pi, walking on them, and what neither can prove
 Notice: A sample of the `BlogEssay` template. Its [source](https://github.com/WolframInstitute/MarkdownToNotebook/blob/main/examples/BlogEssay/PiIsMostlyRandom.md) is one markdown file.
-Keywords: [pi, normal number, randomness, random walk]
 ---
 
 ```wl

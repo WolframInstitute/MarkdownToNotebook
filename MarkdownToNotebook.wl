@@ -5510,6 +5510,8 @@ essayProseCells[block_] := Switch[block["Type"],
      - "#| role: helper" is a cell of definitions the figures use, and "#| role: prelude"
        the code a copied figure starts with, such as Needs. Both are evaluated, are closed
        initialization cells here, and are not on the page;
+     - an image has the "Role" "Image" and its "Alt" text, and code that is only shown
+       ("#| eval: false") the "Role" "Code";
      - the notebook has the page's Title, Date, Author, Description, Notice and Stripe,
        the line that tells readers what a click does. *)
 $blogStripe = "Click any diagram to get Wolfram Language code to reproduce it."
@@ -5572,17 +5574,21 @@ blogOutputQ[cells_List] := ! FreeQ[cells /. Cell[CellGroupData[group_List, ___],
 tagBlogFigure[cells_List, rules_] := With[{i = FirstPosition[cells, Cell[_CellGroupData, ___] | Cell[_, "Input" | "Output", ___], None, {1}, Heads -> False]},
     If[i === None, cells, MapAt[withBlogRules[rules], cells, i]]]
 
+(* code that "#| eval: false" keeps from running says so, since an Input cell alone does not *)
+blogPlainCode[block_, cell : Cell[_, "Input", ___]] /; codeBlockQ[block] := withBlogRules[<|"Role" -> "Code"|>][cell]
+blogPlainCode[_, cell_] := cell
+
 blogCodeCells[block_] := Module[{role = blogRole[block], cells},
     If[ role =!= None,
         Return[{Cell[BoxData[inputBoxes[block["Code"]]], "Input", InitializationCell -> True, CellOpen -> False,
             TaggingRules -> <|"BlogEssay" -> <|"Role" -> role|>|>]}, Module]];
-    If[! executableQ[block], Return[withCellFlag[block, {nonExecutableCell[block]}], Module]];
+    If[! executableQ[block], Return[withCellFlag[block, {blogPlainCode[block, nonExecutableCell[block]]}], Module]];
     cells = withoutCellLabel /@ exampleIOFor[Append[block, "Options" -> Join[<|"collapse" -> "input"|>, block["Options"]]], 1];
     applyBlockMeta[If[blogOutputQ[cells] || blogOption[block, "figure"] =!= "", tagBlogFigure[cells, blogFigureRules[block]], cells], block]
 ]
 
 blogImageCell[block_] := With[{alt = StringTrim[Lookup[block, "Alt", ""]]},
-    If[alt === "", imageCell[block], withBlogRules[<|"Role" -> "Image", "Alt" -> alt|>][imageCell[block]]]]
+    withBlogRules[<|"Role" -> "Image", If[alt === "", Nothing, "Alt" -> alt]|>][imageCell[block]]]
 
 blogEssayNotebook[data_] := With[{rules = blogPageRules[blogMeta[data["meta"]]]},
     Notebook[

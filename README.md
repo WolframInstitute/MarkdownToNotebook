@@ -76,7 +76,7 @@ End-to-end markdown-authored Wolfram artifacts built with `MarkdownToNotebook`:
   resource template: `FunctionResource/` (ReverseAddSequence), `Example/`
   (PrimeSpiralPoints, QuantumWalk), `Data/` (WallpaperGroups,
   TPTPProblemLibrary), `Prompt/` (AdaLovelace), `Demonstration/`
-  (BlochSphereGates), `ComputationalEssay/` (PiIsMostlyRandom).
+  (BlochSphereGates), `ComputationalEssay/` (PiIsMostlyRandom), `BlogEssay/` (PiIsMostlyRandom).
 
 ## Quick start
 
