@@ -99,6 +99,8 @@ MarkdownToNotebook::revcomment =
 MarkdownToNotebook::comdate =
     "The comment header \"`1`\" gives no time as \"Name, YYYY-MM-DD HH:MM UTC\"; the comment is dated at build time.";
 MarkdownToNotebook::mermaid = "The document has mermaid blocks, which Wolfram/Parser 1.8.0 or later draws; the parser loaded here has no MermaidDiagram, so they are left as unevaluated calls. Install the current Wolfram/Parser."
+MarkdownToNotebook::blogrole =
+    "The cell role \"`1`\" is neither helper nor prelude, so the cell is on the page as any other.";
 MarkdownToNotebook::evaluator =
     "\"Evaluator\" -> `1` is no evaluator, an Association with an \"Evaluate\" function; the cells are evaluated here.";
 MarkdownToNotebook::section =
@@ -1404,7 +1406,7 @@ undefinedSymbolQ[HoldComplete[s_Symbol]] := OwnValues[s] === {} && DownValues[s]
 $setupSections = {"definition", "content", "initialization"}
 
 (* the templates whose documents are one narrative, evaluated in one context by default *)
-$narrativeTemplates = {"TechNote", "Overview", "ComputationalEssay"}
+$narrativeTemplates = {"TechNote", "Overview", "ComputationalEssay", "BlogEssay"}
 $setupHeadingQ[b_Association] :=
     b["Type"] === "Heading" && MemberQ[$setupSections, ToLowerCase[StringTrim[b["Text"]]]]
 $setupHeadingQ[_] := False
@@ -5471,35 +5473,128 @@ essayHeaderCells[meta_] := Block[{title, author, date, abstract, cells = {}},
    Author, Abstract, CodeText, ItemNumbered, ...), in the converter's appearance. It carries
    none of the official Computational Essay template's resource TaggingRules or its docked
    authoring toolbar, so it can be deployed, published or submitted as it is. *)
-essayNotebook[data_] := Block[{meta = data["meta"], counter = 0, header, body},
-    header = essayHeaderCells[meta];
-    body = Catenate @ MapIndexed[
-        Function[{block, ix},
-            Block[{type = block["Type"], text},
-                Switch[type,
-                    "Heading", {Cell[headingText[block["Text"]], Lookup[$headingStyleMap, block["Level"], "Subsubsection"]]},
-                    "Prose", text = block["Text"];
-                        (* every prose paragraph is a "Text" cell, whatever its length or its
-                           last character *)
-                        {Cell[TextData @ inlineTextData[text], "Text"]},
-                    "List", listItemCells[block, "Item"],
-                    "Table", {tableCell[block]},
-                    "Quote", quoteBlockCells[block],
-                    "MathBlock", {mathBlockCell[block["Text"]]},
-                    "Image", {imageCell[block]},
-                    "Code",
-                        If[ executableQ[block],
-                            counter += 1; exampleIOFor[block, counter],
-                            withCellFlag[block, {nonExecutableCell[block]}]
-                        ],
-                    _, {}
-                ]
-            ]
+essayNotebook[data_] := Block[{counter = 0, body},
+    body = Catenate @ Map[
+        block |-> Which[
+            block["Type"] =!= "Code", essayProseCells[block],
+            executableQ[block], counter += 1; exampleIOFor[block, counter],
+            True, withCellFlag[block, {nonExecutableCell[block]}]
         ],
         data["blocks"]
     ];
-    Notebook[Join[header, body], StyleDefinitions -> "Default.nb", LightDark -> $lightDark]
+    Notebook[Join[essayHeaderCells[data["meta"]], body], StyleDefinitions -> "Default.nb", LightDark -> $lightDark]
 ]
+
+(* the cells of an essay's block that is not code; every prose paragraph is a "Text" cell,
+   whatever its length or its last character *)
+essayProseCells[block_] := Switch[block["Type"],
+    "Heading", {Cell[headingText[block["Text"]], Lookup[$headingStyleMap, block["Level"], "Subsubsection"]]},
+    "Prose", {Cell[TextData @ inlineTextData[block["Text"]], "Text"]},
+    "List", listItemCells[block, "Item"],
+    "Table", {tableCell[block]},
+    "Quote", quoteBlockCells[block],
+    "MathBlock", {mathBlockCell[block["Text"]]},
+    "Image", {imageCell[block]},
+    _, {}
+]
+
+(* === Blog essay ===
+   An essay whose code makes its pictures: the page shows each picture alone, and a click
+   on it copies the code. A code cell with an output is a figure, a group whose Input is
+   hidden by the group's state, as "#| collapse: input" hides it; "#| collapse: none"
+   shows the code. The notebook is what an HTML renderer reads, so what the cells do not
+   show is in their TaggingRules, under "BlogEssay":
+     - a figure's first cell has its "Role", "Figure", or "Hero" for the wide picture that
+       opens the page ("#| figure: hero"), its "Name" ("#| figure: name") and "Alt" text
+       ("#| alt: ...");
+     - "#| role: helper" is a cell of definitions the figures use, and "#| role: prelude"
+       the code a copied figure starts with, such as Needs. Both are evaluated, are closed
+       initialization cells here, and are not on the page;
+     - the notebook has the page's Title, Date, Author, Description, Notice and Stripe,
+       the line that tells readers what a click does. *)
+$blogStripe = "Click any diagram to get Wolfram Language code to reproduce it."
+
+$blogRed = LightDarkSwitched[RGBColor["#c42c1f"], RGBColor["#ff8a7a"]];
+$blogInk = LightDarkSwitched[RGBColor["#222222"], RGBColor["#dddddd"]];
+$blogLink = LightDarkSwitched[RGBColor["#19749a"], RGBColor["#6cc0e5"]];
+blogHeadStyle[style_String, size_, slant_ : Italic] := Cell[StyleData[style],
+    FontFamily -> "Georgia", FontSize -> size, FontWeight -> "Plain", FontSlant -> slant, FontColor -> $blogRed,
+    CellFrame -> None, CellMargins -> {{66, Inherited}, {Inherited, Inherited}}]
+blogTextStyle[style_String] := Cell[StyleData[style],
+    FontFamily -> "Georgia", FontSize -> 16, FontColor -> $blogInk, LineSpacing -> {1.3, 3}]
+$blogStyleSheet := Notebook[Join[
+    {Cell[StyleData[StyleDefinitions -> "Default.nb"]],
+        blogHeadStyle["Title", 36, "Plain"], blogHeadStyle["Section", 24], blogHeadStyle["Subsection", 20],
+        blogHeadStyle["Subsubsection", 17]},
+    blogTextStyle /@ {"Text", "Item", "Subitem", "Subsubitem", "ItemNumbered", "SubitemNumbered", "ItemParagraph"},
+    {Cell[StyleData["Date", StyleDefinitions -> StyleData["Text"]], FontFamily -> "Source Sans Pro", FontSize -> 14, FontColor -> GrayLevel[0.5]],
+        Cell[StyleData["Author", StyleDefinitions -> StyleData["Date"]], CellFrame -> None],
+        Cell[StyleData["Notice", StyleDefinitions -> StyleData["Text"]], FontSize -> 14, CellFrame -> 1,
+            CellFrameColor -> GrayLevel[0.5], CellFrameMargins -> 10],
+        Cell[StyleData["Hyperlink"], FontColor -> $blogLink]}
+], Visible -> False, StyleDefinitions -> "PrivateStylesheetFormatting.nb"]
+
+blogText[meta_, key_String] := With[{v = Lookup[meta, key, ""]}, If[StringQ[v], StringTrim[v], ToString[v]]]
+blogPageRules[meta_] := Append[
+    DeleteCases[AssociationMap[blogText[meta, #] &, {"Title", "Date", "Author", "Description", "Notice"}], ""],
+    "Stripe" -> Replace[blogText[meta, "Stripe"], "" -> $blogStripe]]
+blogMeta[meta_] := Join[meta, <|"Title" -> Lookup[meta, "Title", Lookup[meta, "Name", ""]]|>]
+
+blogHeaderCells[rules_] := Map[
+    key |-> Cell[TextData @ inlineTextData[rules[key]], key],
+    Select[{"Notice", "Title", "Date", "Author"}, KeyExistsQ[rules, #] &]]
+
+(* a cell with its "BlogEssay" values, on the first cell of a group: the front end keeps no
+   options on the group itself *)
+withBlogRules[rules_][Cell[CellGroupData[{first_, rest___}, state___], opts___]] :=
+    Cell[CellGroupData[{withBlogRules[rules][first], rest}, state], opts]
+withBlogRules[rules_][Cell[content_, opts___]] := Cell[content, opts, TaggingRules -> <|"BlogEssay" -> rules|>]
+
+withoutCellLabel[Cell[CellGroupData[cells_List, state___], opts___]] := Cell[CellGroupData[withoutCellLabel /@ cells, state], opts]
+withoutCellLabel[Cell[content_, opts___]] := Cell[content, Sequence @@ DeleteCases[{opts}, CellLabel -> _]]
+withoutCellLabel[other_] := other
+
+blogOption[block_, key_String] := With[{v = Lookup[Lookup[block, "Options", <||>], key, ""]}, StringTrim[If[StringQ[v], v, ToString[v]]]]
+blogRole[block_] := With[{role = blogOption[block, "role"]},
+    Switch[ToLowerCase[role],
+        "helper", "Helper",
+        "prelude", "Prelude",
+        "", None,
+        _, Message[MarkdownToNotebook::blogrole, role]; None
+    ]]
+blogFigureRules[block_] := With[{name = blogOption[block, "figure"], alt = blogOption[block, "alt"]},
+    <|"Role" -> If[ToLowerCase[name] === "hero", "Hero", "Figure"],
+        If[MemberQ[{"", "hero"}, ToLowerCase[name]], Nothing, "Name" -> name], If[alt === "", Nothing, "Alt" -> alt]|>]
+
+blogOutputQ[cells_List] := ! FreeQ[cells /. Cell[CellGroupData[group_List, ___], ___] :> group, Cell[_, "Output", ___]]
+
+(* the first cell a figure's values go on: the group, or the Output where the input is left out *)
+tagBlogFigure[cells_List, rules_] := With[{i = FirstPosition[cells, Cell[_CellGroupData, ___] | Cell[_, "Input" | "Output", ___], None, {1}, Heads -> False]},
+    If[i === None, cells, MapAt[withBlogRules[rules], cells, i]]]
+
+blogCodeCells[block_] := Module[{role = blogRole[block], cells},
+    If[ role =!= None,
+        Return[{Cell[BoxData[inputBoxes[block["Code"]]], "Input", InitializationCell -> True, CellOpen -> False,
+            TaggingRules -> <|"BlogEssay" -> <|"Role" -> role|>|>]}, Module]];
+    If[! executableQ[block], Return[withCellFlag[block, {nonExecutableCell[block]}], Module]];
+    cells = withoutCellLabel /@ exampleIOFor[Append[block, "Options" -> Join[<|"collapse" -> "input"|>, block["Options"]]], 1];
+    applyBlockMeta[If[blogOutputQ[cells] || blogOption[block, "figure"] =!= "", tagBlogFigure[cells, blogFigureRules[block]], cells], block]
+]
+
+blogImageCell[block_] := With[{alt = StringTrim[Lookup[block, "Alt", ""]]},
+    If[alt === "", imageCell[block], withBlogRules[<|"Role" -> "Image", "Alt" -> alt|>][imageCell[block]]]]
+
+blogEssayNotebook[data_] := With[{rules = blogPageRules[blogMeta[data["meta"]]]},
+    Notebook[
+        Join[blogHeaderCells[rules], Catenate @ Map[
+            block |-> Switch[block["Type"],
+                "Code", blogCodeCells[block],
+                "Image", {blogImageCell[block]},
+                _, applyBlockMeta[essayProseCells[block], block]
+            ],
+            data["blocks"]]],
+        StyleDefinitions -> $blogStyleSheet, LightDark -> $lightDark, TaggingRules -> <|"BlogEssay" -> rules|>
+    ]]
 
 (* === reference-subtype page builders ===
    The documentation system has reference page types beyond Symbol / Guide /
@@ -6878,6 +6973,7 @@ buildNotebook["TechNote", data_] := tutorialNotebook[data]
 buildNotebook["Overview", data_] := overviewNotebook[data]
 buildNotebook["ComputationalEssay", data_] := essayNotebook[data]
 buildNotebook["Essay", data_] := essayNotebook[data]
+buildNotebook["BlogEssay", data_] := blogEssayNotebook[data]
 buildNotebook["Chapter", data_] := chapterNotebook[data]
 buildNotebook["NotebookTemplate", data_] := templateNotebook[data]
 buildNotebook["BookChapter", data_] := chapterNotebook[data]
