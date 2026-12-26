@@ -4,7 +4,6 @@ Name: Waves on a String
 Subtitle: From one pulse to standing waves
 Author: A. N. Author
 Date: December 26, 2026
-Description: A short talk in which every picture is made by the code on its slide
 ---
 
 # Waves on a String

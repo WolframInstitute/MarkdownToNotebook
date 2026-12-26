@@ -724,3 +724,22 @@ VerificationTest[
     TestID -> "BlogEssay: the page's values return to the frontmatter and the cells' roles to #| lines"
 ]
 ```
+
+A notebook on a Presenter Tools stylesheet is a `Presentation`, one made in the front end too: each slide opens with its heading or with `---`, headings below it move down a level, and side notes and side code are one `[!NOTE]` quote:
+
+```wl
+VerificationTest[
+    With[{bar = Cell["", "SlideShowNavigationBar", CellTags -> "SlideShowHeader"]},
+        NotebookToMarkdown[Notebook[{
+            Cell[CellGroupData[{bar, Cell["A\nTalk", "Title"], Cell["Short", "Subtitle"], Cell["A. Author \[Bullet] 2026", "Subsubtitle"],
+                Cell[BoxData["f"], "Input", InitializationCell -> True, CellOpen -> False]}, Open]],
+            Cell[CellGroupData[{bar, Cell[CellGroupData[{Cell["Second", "Section"], Cell["Below", "Subsection"], Cell["Say it.", "SideNote"],
+                Cell[CellGroupData[{Cell[BoxData["g"], "SideCode"], Cell[BoxData["0"], "SideCodeOutput"]}, Open]],
+                Cell[CellGroupData[{Cell[BoxData["a"], "Input"], Cell[BoxData["1"], "Output"]}, {2}]]}, Open]]}, Open]],
+            Cell[CellGroupData[{bar, Cell[BoxData["b"], "Input", TaggingRules -> <|"Presentation" -> <|"Evaluate" -> False|>|>]}, Open]]
+        }, StyleDefinitions -> FrontEnd`FileName[{"PresenterTools"}, "Sky.nb"]]]
+    ],
+    "---\nTemplate: Presentation\nName: A Talk\nSubtitle: Short\nAuthor: A. Author\nDate: 2026\nTheme: Sky\n---\n\n# A Talk\n\n```wl\n#| role: setup\nf\n```\n\n# Second\n\n## Below\n\n> [!NOTE]\n> Say it.\n>\n> ```wl\n> g\n> ```\n\n```wl\n#| collapse: input\na\n```\n\n---\n\n```wl\n#| eval: false\nb\n```\n",
+    TestID -> "Presentation: slides, notes and the cover return to markdown"
+]
+```

@@ -1244,8 +1244,9 @@ blockFor[_String, c_] := tidy @ inlineMd[c]
    "BlogEssay", and the page's values in the notebook's. A cell's values go back to the "#|"
    lines they came from, and the state of a figure's group to "#| collapse:". *)
 $defaultBlogStripe = "Click any diagram to get Wolfram Language code to reproduce it."
-blogRulesOf[opts_List] := Association @ Normal @ Lookup[
-    Association @ Normal @ FirstCase[opts, (TaggingRules -> v : _List | _Association) :> v, {}, {1}], "BlogEssay", {}]
+taggedRules[opts_List, name_String] := Association @ Normal @ Lookup[
+    Association @ Normal @ FirstCase[opts, (TaggingRules -> v : _List | _Association) :> v, {}, {1}], name, {}]
+blogRulesOf[opts_List] := taggedRules[opts, "BlogEssay"]
 blogRulesOf[Cell[_, _String, opts___]] := blogRulesOf[{opts}]
 blogRulesOf[_] := <||>
 blogRoleQ[cell_, roles__String] := MemberQ[{roles}, Lookup[blogRulesOf[cell], "Role", None]]
@@ -1259,9 +1260,11 @@ blogDirectives[rules_, state_] := Switch[rules["Role"],
         {"alt", Lookup[rules, "Alt", ""]},
         {"collapse", Lookup[$blogCollapse, Key[state], ""]}
     }, {_, ""}]]
-blogCodeMd[cell : Cell[content_, style_String, opts___], state_ : None] := withCellMeta[
+blogCodeMd[cell_, state_ : None] := directedCodeMd[cell, blogDirectives[blogRulesOf[cell], state]]
+(* a code cell as a block that opens with the given "#| key: value" lines *)
+directedCodeMd[Cell[content_, style_String, opts___], directives_List] := withCellMeta[
     fencedCode[StringRiffle[Append[
-        If[$metadataCarrier === None, {}, "#| " <> #1 <> ": " <> #2 & @@@ blogDirectives[blogRulesOf[cell], state]],
+        If[$metadataCarrier === None, {}, "#| " <> #1 <> ": " <> #2 & @@@ directives],
         codeText[content]], "\n"], "wl"],
     style, {opts}]
 
@@ -1281,7 +1284,67 @@ blogBody[nb_] := With[{cells = First[nb]},
             Cell[CellGroupData[{Cell[_, "Title", ___], rest___}, ___], ___] :> Splice[
                 DeleteCases[{rest}, Cell[_, "Date" | "Author", ___]]]}, {1}]]]
 
+(* === presentation ===
+   A notebook on one of the front end's Presenter Tools stylesheets, whether
+   MarkdownToNotebook or its author made it, is a Template: Presentation document. A
+   "SlideShowNavigationBar" cell opens each slide; the slide's first heading is its "#", or a
+   "---" stands for a slide without one, and the headings below it start at "##". The cover's
+   Subtitle and "Author \[Bullet] Date" line are front matter, and successive "SideNote" and
+   "SideCode" cells are one "[!NOTE]" quote. *)
+$slidesQ = False;
+slideTheme[nb_] := FirstCase[Cases[List @@ Rest[nb], (StyleDefinitions -> s_) :> s],
+    FrontEnd`FileName[{"PresenterTools"}, file_String, ___] :> StringDelete[file, ".nb" ~~ EndOfString], None, {0, Infinity}]
+
+(* the cells of the slides in order; a group stays one only if code opens it *)
+slideCellList[cells_List] := Replace[cells,
+    Cell[CellGroupData[group : {Except[Cell[_, "Input" | "Code" | "SideCode", ___]], ___}, ___], ___] :> Splice[slideCellList[group]], {1}]
+slidesOf[nb_] := With[{slides = Split[slideCellList[First[nb]], ! MatchQ[#2, Cell[_, "SlideShowNavigationBar", ___]] &]},
+    DeleteCases[DeleteCases[Cell[_, "SlideShowNavigationBar", ___]] /@ slides, {}]]
+
+(* a heading or a front matter value is one line in markdown, whatever line breaks its cell has *)
+oneLine[text_] := text /. s_String :> StringReplace[s, Whitespace ... ~~ "\n" ~~ Whitespace ... -> " "]
+slideFrontmatter[nb_] := With[{theme = slideTheme[nb]},
+    If[ theme === None, "",
+        With[{cover = First[slidesOf[nb], {}]}, Module[{field},
+            field[style_] := oneLine @ cellPlain @ FirstCase[cover, Cell[t_, style, ___] :> t, ""];
+            StringJoin["---\nTemplate: Presentation\n",
+                fmField["Name", field["Title"]], fmField["Subtitle", field["Subtitle"]],
+                MapThread[fmField, {{"Author", "Date"}, PadRight[StringSplit[field["Subsubtitle"], " \[Bullet] ", 2], 2, ""]}],
+                If[theme === "Default", "", fmField["Theme", theme]],
+                "---\n\n"]]]]]
+
+$slideHeadings = "Title" | "Chapter" | "Section";
+slideNoteMd[notes_List] := StringReplace[
+    "[!NOTE]\n" <> StringRiffle[Replace[notes, {
+        Cell[CellGroupData[{code_, ___}, ___], ___] :> fencedCode[codeText[First[code]], "wl"],
+        Cell[code_, "SideCode", ___] :> fencedCode[codeText[code], "wl"],
+        Cell[text_, ___] :> StringReplace[tidy @ inlineMd[text], StartOfString ~~ "\[Bullet] " -> "- "]}, {1}], "\n\n"],
+    {StartOfString -> "> ", "\n\n" -> "\n>\n> ", "\n" -> "\n> "}]
+slideNoteQ[cell_] := MatchQ[cell, Cell[_, "SideNote" | "SideCode" | "SideCodeOutput", ___] | Cell[CellGroupData[{Cell[_, "SideCode", ___], ___}, ___], ___]]
+
+(* a slide's cells with the styles its markdown has: "Title" walks to "#", "Section" to "##" *)
+slideBody[slide_List] := Module[{heading = MatchQ[slide, {Cell[_, $slideHeadings, ___], ___}], rest},
+    rest = If[heading, Rest[slide], slide] /. {
+        Cell[text_, $slideHeadings | "Subsection", opts___] :> Cell[text, "Section", opts],
+        Cell[text_, "Subsubsection", opts___] :> Cell[text, "Subsection", opts]};
+    Join[
+        {If[heading, MapAt[oneLine, ReplacePart[First[slide], 2 -> "Title"], 1], Cell["---", "SlideMarkdown"]]},
+        If[slideNoteQ[First[#]], {Cell[slideNoteMd[DeleteCases[#, Cell[_, "SideCodeOutput", ___]]], "SlideMarkdown"]}, #] & /@
+            Split[rest, slideNoteQ[#1] === slideNoteQ[#2] &] // Catenate]]
+presentationBody[nb_] := With[{slides = slidesOf[nb]},
+    If[slides === {}, {},
+        Join[slideBody[DeleteCases[First[slides], Cell[_, "Subtitle" | "Subsubtitle", ___]]], Catenate[slideBody /@ Rest[slides]]]]]
+
+slideCodeDirectives[Cell[_, _, opts___], state_] := Which[
+    MemberQ[{opts}, InitializationCell -> True] && MemberQ[{opts}, CellOpen -> False], {{"role", "setup"}},
+    Lookup[taggedRules[{opts}, "Presentation"], "Evaluate", True] === False, {{"eval", "false"}},
+    True, Replace[state, {{__Integer} :> {{"collapse", "input"}}, Closed :> {{"collapse", "output"}}, _ :> {}}]]
+
 (* === tree walk === *)
+walkCell[Cell[markdown_String, "SlideMarkdown"]] := markdown
+walkCell[Cell[CellGroupData[{code : Cell[_, "Input", ___], rest___}, state_], ___]] /; $slidesQ :=
+    Flatten[{directedCodeMd[code, slideCodeDirectives[code, state]], walkCells[{rest}]}]
+walkCell[code : Cell[_, "Input", ___]] /; $slidesQ := directedCodeMd[code, slideCodeDirectives[code, None]]
 walkCell[Cell[CellGroupData[{first_Cell, rest___}, state_], ___]] /; blogRoleQ[first, "Figure", "Hero"] :=
     Flatten[{If[MatchQ[first, Cell[_, "Input", ___]], blogCodeMd[first, state], ""], walkCells[{rest}]}]
 walkCell[cell : Cell[_, "Input", ___]] /; blogRoleQ[cell, "Figure", "Hero", "Helper", "Prelude", "Code"] := blogCodeMd[cell]
@@ -1843,6 +1906,8 @@ pageFrontmatter[nb_, name_] := Module[{cat, paclet, ctx, uri, kw, sa, rg, rt, re
     If[res =!= "", Return[res]];
     res = blogFrontmatter[nb];
     If[res =!= "", Return[res]];
+    res = slideFrontmatter[nb];
+    If[res =!= "", Return[res]];
     res = guideFrontmatter[nb];
     If[res =!= "", Return[res]];
     res = resourceFrontmatter[nb];
@@ -1990,7 +2055,7 @@ markdownOfNb[nb0 : Notebook[_List, ___], opts : OptionsPattern[NotebookToMarkdow
 
 notebookMarkdown[nb0 : Notebook[_List, ___], opts : OptionsPattern[NotebookToMarkdown]] := Block[
     {nb = demangleLinkBoxes[nb0], name, blocks, fm, cells, $detailsHeadingDone = False, $abstractHeadingDone = False,
-     $subtypePageQ = False,
+     $subtypePageQ = False, $slidesQ = slideTheme[nb0] =!= None,
      $metadataCarrier    = OptionValue[NotebookToMarkdown, {opts}, "Metadata"],
      $preserveOutputs    = TrueQ @ OptionValue[NotebookToMarkdown, {opts}, "PreserveOutputs"],
      $outputInlineLimit  = OptionValue[NotebookToMarkdown, {opts}, "OutputInlineLimit"],
@@ -2004,7 +2069,10 @@ notebookMarkdown[nb0 : Notebook[_List, ___], opts : OptionsPattern[NotebookToMar
        injection blockFor["Notes"] does on the first Notes cell *)
     $subtypePageQ = KeyExistsQ[$docTypeToTemplate, Lookup[docMetaOf[nb], "type", ""]];
     If[ $subtypePageQ, $detailsHeadingDone = True];
-    cells = If[resourceDefNotebookQ[nb], prepResourceBody[First[nb], resourceTypeOf[nb]], blogBody[nb]];
+    cells = Which[
+        resourceDefNotebookQ[nb], prepResourceBody[First[nb], resourceTypeOf[nb]],
+        $slidesQ, presentationBody[nb],
+        True, blogBody[nb]];
     (* the walker is grouping-agnostic, so doc pages run on the flat cell list; the
        screenshot pre-pass relies on it (Output follows its Input) *)
     If[$docPageQ, cells = mergeGuideBlurbs[applyOutputScreenshots[flattenCellGroups[cells]]]];

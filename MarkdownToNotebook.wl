@@ -102,7 +102,7 @@ MarkdownToNotebook::mermaid = "The document has mermaid blocks, which Wolfram/Pa
 MarkdownToNotebook::blogrole =
     "The cell role \"`1`\" is neither helper nor prelude, so the cell is on the page as any other.";
 MarkdownToNotebook::slides =
-    "\"`1`\" is no `2` of a presentation; there are `3`.";
+    "\"`1`\" is no `2` of a presentation (known: `3`).";
 MarkdownToNotebook::evaluator =
     "\"Evaluator\" -> `1` is no evaluator, an Association with an \"Evaluate\" function; the cells are evaluated here.";
 MarkdownToNotebook::section =
@@ -5663,7 +5663,9 @@ slideCodeCells[block_] := With[{role = slideChoice[slideText[Lookup[block, "Opti
     Which[
         role === "setup", {Cell[BoxData[inputBoxes[block["Code"]]], "Input", InitializationCell -> True, CellOpen -> False]},
         executableQ[block], slideContext[withoutCellLabel /@ exampleIOFor[block, 1]],
-        True, withCellFlag[block, {nonExecutableCell[block]}]
+        (* an Input cell alone does not say that "#| eval: false" keeps its code from running *)
+        True, withCellFlag[block, {Replace[nonExecutableCell[block],
+            Cell[code_, "Input", opts___] /; codeBlockQ[block] :> Cell[code, "Input", opts, TaggingRules -> <|"Presentation" -> <|"Evaluate" -> False|>|>]]}]
     ]]
 
 slideBlockCells[block_] := Which[

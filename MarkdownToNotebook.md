@@ -296,7 +296,7 @@ MarkdownToNotebook["## Squares\n\n```wl\nRange[5]^2\n```", "Evaluate" -> False]
 
 Controls when the per-document evaluation context is reset while example cells are run in sequence. A reset clears every symbol the document has defined in its private `MTNB$…` context and `ClearSystemCache[]`s, and the cumulative-hash chain that the example cache is keyed by also restarts - so cache validity is local to one section instead of the whole notebook. The host session's `Global`` context is never touched.
 
-- `"EvaluateSeparator" -> Automatic` *(default)* - a tutorial (`TechNote`), an `Overview` page, a `ComputationalEssay` or a `BlogEssay` is one narrative whose later sections use what earlier ones define, so it runs in one context, as with `None`. Every other document resets at every `---` thematic break and at every heading (at any level), so each (sub)section starts with a clean context. Two cells under the same heading share state; the next heading or `---` wipes it. What a `## Definition`, `## Content` or `## Initialization` section defines stays for every later section, and the example cache keys follow that section's code. A name that an earlier section gives a value and a later one reads has no value there; the conversion reports it with `MarkdownToNotebook::section`, naming the heading and the names, and keeps that cell out of the example cache. A name the later section binds, as a pattern, an iterator or a local variable, or only tests with `ValueQ` or clears, is not reported, nor is one the earlier section only mentioned.
+- `"EvaluateSeparator" -> Automatic` *(default)* - a tutorial (`TechNote`), an `Overview` page, a `ComputationalEssay`, a `BlogEssay` or a `Presentation` is one narrative whose later sections use what earlier ones define, so it runs in one context, as with `None`. Every other document resets at every `---` thematic break and at every heading (at any level), so each (sub)section starts with a clean context. Two cells under the same heading share state; the next heading or `---` wipes it. What a `## Definition`, `## Content` or `## Initialization` section defines stays for every later section, and the example cache keys follow that section's code. A name that an earlier section gives a value and a later one reads has no value there; the conversion reports it with `MarkdownToNotebook::section`, naming the heading and the names, and keeps that cell out of the example cache. A name the later section binds, as a pattern, an iterator or a local variable, or only tests with `ValueQ` or clears, is not reported, nor is one the earlier section only mentioned.
 - `"EvaluateSeparator" -> None` - never reset; the whole notebook shares one context and one cumulative-hash chain. This is the historical M2N behaviour and is useful when one section depends on a symbol defined further up.
 - `"EvaluateSeparator" -> All` - reset before *every* executable cell. Each cell runs in a fresh context and its cache key depends only on its own code (so two cells with identical text always cache-hit, but neither can see definitions from prior cells).
 
@@ -430,6 +430,25 @@ The `BlogEssay` template is for an essay whose code makes its pictures, as on [S
 - `#| role: prelude` is the code that a copied figure starts with, such as [Needs]()
 
 The notebook reads as the essay does, and keeps these values in the `TaggingRules` of its cells, under `"BlogEssay"`, for a program that makes the web page from it. The [How Random Is Pi?](https://github.com/WolframInstitute/MarkdownToNotebook/blob/main/examples/BlogEssay/PiIsMostlyRandom.md) sample uses each of them but the prelude.
+
+### Presentation
+
+The `Presentation` template makes a talk: a slide show of the front end's Presenter Tools, whose Start Presentation button shows it full screen. Each `#` heading starts a slide, and a `---` line starts one without a heading, for a figure that fills it. The first slide is the cover, with `Subtitle`, `Author` and `Date` from the frontmatter under its title, and `Theme` is one of `Default`, `Aqua`, `Carbon`, `Facet`, `Garnet` and `Sky`. The code of all slides runs in one context, in order:
+
+- `#| collapse: input` shows an output without its code
+- `#| eval: false` shows code without running it
+- `#| role: setup` is a closed initialization cell of definitions that the slides use
+
+A quote that opens with `[!NOTE]` is for the speaker. Its paragraphs, lists and code become side notes, which the presenter notes window shows and the slides do not:
+
+```markdown
+# Two pulses pass through each other
+
+> [!NOTE]
+> Point at the lowest curve, where the pulses meet.
+```
+
+A slide is magnified with its window and is always 684 points wide, so on a 16:9 screen it is 385 points high; a longer slide scrolls. A figure under a heading and a line of text fits with an `ImageSize` of 520 by 234. A `Manipulate` that calls the document's functions works in a new session with `SaveDefinitions -> True`. The [Waves on a String](https://github.com/WolframInstitute/MarkdownToNotebook/blob/main/examples/Presentation/WavesOnAString.md) sample uses all of this.
 
 ### Book
 
@@ -1444,6 +1463,47 @@ VerificationTest[
         {{{2}, {"Role" -> "Hero", "Alt" -> "Nine"}}, {Open, {"Role" -> "Figure", "Name" -> "four"}}, {{2}, {"Role" -> "Figure"}}},
         True, True},
     TestID -> "BlogEssay: figures hide their code, and TaggingRules give the page's values and each cell's role"
+]
+```
+
+A presentation is a group of cells for each slide on a Presenter Tools stylesheet. The first slide is the cover, a `---` before a heading makes no empty slide, a `[!NOTE]` quote becomes side notes, setup code is a closed initialization cell, and code that is not evaluated is marked so:
+
+```wl
+VerificationTest[
+    With[{nb = MarkdownToNotebook["---\nTemplate: Presentation\nName: A Talk\nSubtitle: Short\nAuthor: A. Author\nDate: 2026\nTheme: sky\n---\n\n# A Talk\n\n```wl\n#| role: setup\nsquare[x_] := x^2\n```\n\n> [!NOTE]\n> Say hello.\n>\n> - and wait\n\n---\n\n# Squares\n\n## Of two\n\n```wl\n#| collapse: input\nsquare[2]\n```\n\n---\n\n```wl\n#| eval: false\nsquare[3]\n```\n", "UseCache" -> False]},
+        {Replace[First[nb], Cell[CellGroupData[slide_, Open]] :> Replace[slide, {
+                Cell[CellGroupData[code_, state_]] :> {state, code[[All, 2]]},
+                Cell[_, style_String, opts___] :> {style, Sequence @@ Cases[{opts}, "FirstSlide" | (CellOpen -> _) | (TaggingRules -> _)]}}, {1}], {1}],
+            Cases[nb, Cell[text_, "SideNote", ___] :> text, Infinity],
+            Cases[nb, (StyleDefinitions -> FrontEnd`FileName[{"PresenterTools"}, theme_, ___]) :> theme, {1}]}
+    ],
+    {{{{"SlideShowNavigationBar", "FirstSlide"}, {"Title"}, {"Subtitle"}, {"Subsubtitle"}, {"Input", CellOpen -> False}, {"SideNote"}, {"SideNote"}},
+        {{"SlideShowNavigationBar"}, {"Section"}, {"Subsection"}, {{2}, {"Input", "Output"}}},
+        {{"SlideShowNavigationBar"}, {"Input", TaggingRules -> <|"Presentation" -> <|"Evaluate" -> False|>|>}}},
+        {TextData[{"Say hello."}], TextData[{"\[Bullet] ", "and wait"}]}, {"Sky.nb"}},
+    TestID -> "Presentation: each heading starts a slide, notes are side notes, and the first slide is the cover"
+]
+```
+
+An output of a presentation names the document's functions in the notebook's own context, so that a `Manipulate` finds them in a new session:
+
+```wl
+VerificationTest[
+    With[{text = ToString[MarkdownToNotebook["---\nTemplate: Presentation\nName: T\n---\n\n```wl\n#| role: setup\nwave[a_] := a\n```\n\n```wl\nManipulate[wave[a], {a, 1, 3}]\n```\n", "UseCache" -> False], InputForm]},
+        StringContainsQ[text, #] & /@ {"$CellContext`wave", "MTNB$"}],
+    {True, False},
+    TestID -> "Presentation: outputs name the document's functions in the notebook's context"
+]
+```
+
+An unknown theme or role gives a message, and the slide show is made without it:
+
+```wl
+VerificationTest[
+    Cases[MarkdownToNotebook["---\nTemplate: Presentation\nName: T\nTheme: Neon\n---\n\n```wl\n#| role: prelude\n#| eval: false\n1\n```\n"], (StyleDefinitions -> FrontEnd`FileName[{"PresenterTools"}, theme_, ___]) :> theme, {1}],
+    {"Default.nb"},
+    {MarkdownToNotebook::slides, MarkdownToNotebook::slides},
+    TestID -> "Presentation: an unknown theme or role gives a message"
 ]
 ```
 
