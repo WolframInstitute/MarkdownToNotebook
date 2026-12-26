@@ -101,6 +101,8 @@ MarkdownToNotebook::comdate =
 MarkdownToNotebook::mermaid = "The document has mermaid blocks, which Wolfram/Parser 1.8.0 or later draws; the parser loaded here has no MermaidDiagram, so they are left as unevaluated calls. Install the current Wolfram/Parser."
 MarkdownToNotebook::blogrole =
     "The cell role \"`1`\" is neither helper nor prelude, so the cell is on the page as any other.";
+MarkdownToNotebook::slides =
+    "\"`1`\" is no `2` of a presentation; there are `3`.";
 MarkdownToNotebook::evaluator =
     "\"Evaluator\" -> `1` is no evaluator, an Association with an \"Evaluate\" function; the cells are evaluated here.";
 MarkdownToNotebook::section =
@@ -1406,7 +1408,7 @@ undefinedSymbolQ[HoldComplete[s_Symbol]] := OwnValues[s] === {} && DownValues[s]
 $setupSections = {"definition", "content", "initialization"}
 
 (* the templates whose documents are one narrative, evaluated in one context by default *)
-$narrativeTemplates = {"TechNote", "Overview", "ComputationalEssay", "BlogEssay"}
+$narrativeTemplates = {"TechNote", "Overview", "ComputationalEssay", "BlogEssay", "Presentation"}
 $setupHeadingQ[b_Association] :=
     b["Type"] === "Heading" && MemberQ[$setupSections, ToLowerCase[StringTrim[b["Text"]]]]
 $setupHeadingQ[_] := False
@@ -5602,6 +5604,95 @@ blogEssayNotebook[data_] := With[{rules = blogPageRules[blogMeta[data["meta"]]]}
         StyleDefinitions -> $blogStyleSheet, LightDark -> $lightDark, TaggingRules -> <|"BlogEssay" -> rules|>
     ]]
 
+(* === Presentation ===
+   A slide show of the front end's Presenter Tools, as its own CreatePresentation makes one:
+   each slide is a group that a "SlideShowNavigationBar" cell opens, and the theme is one of
+   its stylesheets. A level-1 heading starts a slide and is its "Section"; a "---" starts one
+   without a heading. The first slide is the cover: its heading is the "Title", or the front
+   matter's Name where it has none, over the front matter's Subtitle, Author and Date.
+
+   The code of all slides is evaluated in one context, in order. "#| collapse: input" shows a
+   figure without its code, and "#| role: setup" is a closed initialization cell of
+   definitions. A quote that opens with "[!NOTE]" is a note to the speaker: its blocks are
+   "SideNote" cells, which the presenter's notes window shows and a presented slide does not.
+
+   The stylesheet magnifies a slide with its window, whose width is always 684 points, so a
+   16:9 slide is 385 points high. *)
+$presenterThemes = {"Default", "Aqua", "Carbon", "Facet", "Garnet", "Sky"}
+$slideRoles = {"setup"}
+
+(* the entry of known that a value names in any case, or None after a message *)
+slideChoice[value_String, kind_String, known_List] := With[{found = SelectFirst[known, ToLowerCase[#] === ToLowerCase[value] &, None]},
+    If[found === None && value =!= "", Message[MarkdownToNotebook::slides, value, kind, StringRiffle[known, ", "]]];
+    found]
+slideText[options_, key_String] := With[{v = Lookup[options, key, ""]}, StringTrim[If[StringQ[v], v, ToString[v]]]]
+
+slideStartQ[block_] := block["Type"] === "Separator" || block["Type"] === "Heading" && block["Level"] === 1
+
+(* the blocks of each slide; a "---" is no block of its own, so one before a heading, or at
+   the end, makes no empty slide *)
+slideBlocks[blocks_List] := DeleteCases[
+    DeleteCases[KeyValuePattern["Type" -> "Separator"]] /@ Split[blocks, ! slideStartQ[#2] &],
+    {}]
+
+slideHeaderCells[meta_, heading_List] := With[{
+    subtitle = slideText[meta, "Subtitle"],
+    author = StringRiffle[DeleteCases[{slideText[meta, "Author"], slideText[meta, "Date"]}, ""], " \[Bullet] "]},
+    Join[
+        If[heading =!= {}, heading, With[{name = slideText[meta, If[slideText[meta, "Title"] === "", "Name", "Title"]]}, If[name === "", {}, {Cell[headingText[name], "Title"]}]]],
+        If[subtitle === "", {}, {Cell[TextData @ inlineTextData[subtitle], "Subtitle"]}],
+        If[author === "", {}, {Cell[TextData @ inlineTextData[author], "Subsubtitle"]}]
+    ]]
+
+speakerNoteQ[block_] := block["Type"] === "Quote" &&
+    StringStartsQ[StringTrim[First[Lookup[block, "Lines", {""}], ""]], "[!NOTE]", IgnoreCase -> True]
+speakerNoteCells[block_] := With[{
+    text = StringTrim[StringReplace[StringRiffle[block["Lines"], "\n"], StartOfString ~~ Whitespace ... ~~ "[!NOTE]" -> "", IgnoreCase -> True]]},
+    Replace[Catenate[slideBlockCells /@ parseBlocks[text]], {
+        Cell[TextData[t_], "Item" | "Subitem" | "Subsubitem" | "ItemNumbered", ___] :> Cell[TextData[Flatten[{"\[Bullet] ", t}]], "SideNote"],
+        Cell[content_, "Input" | "Program", ___] :> Cell[content, "SideCode"],
+        Cell[content_, _String, ___] :> Cell[content, "SideNote"]
+    }, {1}]]
+
+(* a slide's outputs outlive the evaluation: a Manipulate calls the document's functions, so
+   its symbols go from the document's own context to the notebook's *)
+slideContext[cells_] := cells /. s_Symbol /; StringStartsQ[Context[s], "MTNB$"] :>
+    With[{new = Symbol[StringReplace[Context[s], StartOfString ~~ Except["`"] .. ~~ "`" -> "$CellContext`"] <> SymbolName[Unevaluated[s]]]}, new /; True]
+
+slideCodeCells[block_] := With[{role = slideChoice[slideText[Lookup[block, "Options", <||>], "role"], "cell role", $slideRoles]},
+    Which[
+        role === "setup", {Cell[BoxData[inputBoxes[block["Code"]]], "Input", InitializationCell -> True, CellOpen -> False]},
+        executableQ[block], slideContext[withoutCellLabel /@ exampleIOFor[block, 1]],
+        True, withCellFlag[block, {nonExecutableCell[block]}]
+    ]]
+
+slideBlockCells[block_] := Which[
+    block["Type"] === "Code", slideCodeCells[block],
+    speakerNoteQ[block], speakerNoteCells[block],
+    block["Type"] === "Heading", {Cell[headingText[block["Text"]], Lookup[<|1 -> "Section", 2 -> "Subsection"|>, block["Level"], "Subsubsection"]]},
+    (* the presenter stylesheets have no "TableText", so a table's text would be in the code font *)
+    block["Type"] === "Table", essayProseCells[block] /. Cell[text_, "TableText", opts___] :> Cell[text, "Text", opts],
+    True, essayProseCells[block]
+]
+
+slideCells[blocks_List] := Catenate[applyBlockMeta[slideBlockCells[#], #] & /@ blocks]
+coverCells[meta_, blocks_List] := With[{heading = TakeWhile[blocks, slideStartQ]},
+    Join[slideHeaderCells[meta, slideCells[heading] /. "Section" -> "Title"], slideCells[Drop[blocks, Length[heading]]]]]
+
+slideGroup[cells_List, first___] := Cell[CellGroupData[Prepend[cells, Cell["", "SlideShowNavigationBar", first, CellTags -> "SlideShowHeader"]], Open]]
+
+presentationNotebook[data_] := With[{
+    slides = Replace[slideBlocks[data["blocks"]], {} -> {{}}],
+    theme = Replace[slideChoice[slideText[data["meta"], "Theme"], "theme", $presenterThemes], None -> "Default"]},
+    Notebook[
+        Prepend[slideGroup[slideCells[#]] & /@ Rest[slides], slideGroup[coverCells[data["meta"], First[slides]], "FirstSlide"]],
+        WindowSize -> {1280, 720},
+        StyleDefinitions -> With[{file = theme <> ".nb"}, FrontEnd`FileName[{"PresenterTools"}, file, CharacterEncoding -> "UTF-8"]],
+        ScreenStyleEnvironment -> "Slideshow Working",
+        TaggingRules -> <|"PresenterSettings" -> <|"ShowNavigationBar" -> False, "SlideBreakStyles" -> {}, "ShowSlideBreaks" -> True,
+            "Theme" -> <|"ThemeName" -> theme, "FontSetName" -> theme, "ColorSetName" -> theme|>|>|>
+    ]]
+
 (* === reference-subtype page builders ===
    The documentation system has reference page types beyond Symbol / Guide /
    TechNote: Format, ServiceConnection, Device, Interpreter, Entity, Character,
@@ -6980,6 +7071,7 @@ buildNotebook["Overview", data_] := overviewNotebook[data]
 buildNotebook["ComputationalEssay", data_] := essayNotebook[data]
 buildNotebook["Essay", data_] := essayNotebook[data]
 buildNotebook["BlogEssay", data_] := blogEssayNotebook[data]
+buildNotebook["Presentation", data_] := presentationNotebook[data]
 buildNotebook["Chapter", data_] := chapterNotebook[data]
 buildNotebook["NotebookTemplate", data_] := templateNotebook[data]
 buildNotebook["BookChapter", data_] := chapterNotebook[data]
