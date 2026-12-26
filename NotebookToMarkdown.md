@@ -743,3 +743,17 @@ VerificationTest[
     TestID -> "Presentation: slides, notes and the cover return to markdown"
 ]
 ```
+
+A slide that is only a heading, such as a cover or the title of a part of the talk, stays a slide:
+
+```wl
+VerificationTest[
+    With[{slide = Cell[CellGroupData[{Cell["", "SlideShowNavigationBar", CellTags -> "SlideShowHeader"], ##}, Open]] &},
+        NotebookToMarkdown[Notebook[
+            {slide[Cell["A Talk", "Title"], Cell["Short", "Subtitle"]], slide[Cell["Part One", "Section"]], slide[Cell["First", "Section"], Cell["Text.", "Text"]], slide[Cell["The End", "Section"]]},
+            StyleDefinitions -> FrontEnd`FileName[{"PresenterTools"}, "Default.nb"]]]
+    ],
+    "---\nTemplate: Presentation\nName: A Talk\nSubtitle: Short\n---\n\n# A Talk\n\n# Part One\n\n# First\n\nText.\n\n# The End\n",
+    TestID -> "Presentation: a slide that is only a heading stays a slide"
+]
+```

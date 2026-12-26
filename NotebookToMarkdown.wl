@@ -2078,7 +2078,8 @@ notebookMarkdown[nb0 : Notebook[_List, ___], opts : OptionsPattern[NotebookToMar
     If[$docPageQ, cells = mergeGuideBlurbs[applyOutputScreenshots[flattenCellGroups[cells]]]];
     blocks = walkCells[cells];
     fm = frontmatter[nb, name];
-    If[fm =!= "", blocks = mergeListRuns @ dropEmptySections[blocks]];
+    (* a slide may be a heading alone: a cover, or the title of a part of the talk *)
+    If[fm =!= "", blocks = mergeListRuns @ If[$slidesQ, blocks, dropEmptySections[blocks]]];
     fm <> StringRiffle[blocks, "\n\n"] <> "\n"
 ]
 
