@@ -1653,6 +1653,12 @@ fillTextDataCells[opts_, text_String] := Block[{def = slotDefault[opts]},
     ]
 ]
 
+(* a cell for each paragraph, as the template's own cell *)
+fillParagraphCells[opts_, paragraphs_List] := If[ paragraphs === {} || slotDefault[opts] === {},
+    slotDefault[opts],
+    Catenate[fillTextDataCells[opts, #] & /@ paragraphs]
+]
+
 fillListCells[opts_, items_List] := Block[{def = slotDefault[opts], vals = DeleteCases[items, ""]},
     If[ def === {} || vals === {},
         def,
@@ -3129,9 +3135,10 @@ fillSlot[name_, opts_, data_] := Block[{meta = data["meta"]},
         "Notes", notesSlot[opts, data["sections"]],
         "Details", notesSlot[opts, data["sections"]],
         (* the main description prose: a resource keys it under "## Usage", a Paclet page
-           under "## Basic Description" - fall back so the Paclet LongDescription fills too *)
-        "LongDescription", fillTextDataCells[opts,
-            Replace[rawSectionText[data["sections"], "usage"], "" :> rawSectionText[data["sections"], "basic description"]]],
+           under "## Basic Description" - fall back so the Paclet LongDescription fills too.
+           Each paragraph is a cell of its own, so usage lines stay lines of their own *)
+        "LongDescription", fillParagraphCells[opts,
+            Replace[sectionParagraphs[data["sections"], "usage"], {} :> sectionParagraphs[data["sections"], "basic description"]]],
         "PrimaryContext", fillTextCells[opts, Lookup[meta, "Context", ""]],
         "Examples", examplesSlot[opts, data["sections"]],
         "ExampleNotebook", exampleNotebookSlot[opts, data["sections"]],
@@ -3518,11 +3525,11 @@ linkRowCell[names_List, style_String, paclet_String, kind_String] := Cell[
 
 (* === usage line rendering (matches reference-page formatting) === *)
 
-(* prose of a section without stripping inline-code backticks *)
-rawSectionText[sections_, key_] := StringRiffle[
-    Cases[Lookup[sections, key, {}], b_ /; b["Type"] === "Prose" :> b["Text"]],
-    " "
-]
+(* prose of a section without stripping inline-code backticks: its paragraphs, and all of them
+   as one text *)
+sectionParagraphs[sections_, key_] := Cases[Lookup[sections, key, {}],
+    b_ /; b["Type"] === "Prose" && StringTrim[b["Text"]] =!= "" :> b["Text"]]
+rawSectionText[sections_, key_] := StringRiffle[sectionParagraphs[sections, key], " "]
 
 (* The DocumentationTools "Template Input" button parses the selected text into
    InlineFormula boxes (arguments italic, c$1 subscripts, ...) and lets
@@ -3673,12 +3680,12 @@ codeInlineCell[inner_String] := Block[{sig, head, url, boxes, unescaped},
     url = If[head =!= "", inferURL[head], None];
     boxes = templateBox[sig];
     If[ url =!= None,
-        (* wrap the head token in the typed paclet link (issue #20) so the doc
-           center / CloudPublish resolve it the same way DocumentationBuild does. *)
+        (* wrap the head token in the symbol's link (issue #20) so the doc center /
+           CloudPublish resolve it the same way DocumentationBuild does. *)
         boxes = Replace[boxes, {
-            s_String /; s === head :> pacletLinkBox[s, url],
+            s_String /; s === head :> symbolLinkBox[s, url],
             RowBox[{s_String /; s === head, rest___}] :>
-                RowBox[{pacletLinkBox[s, url], rest}]
+                RowBox[{symbolLinkBox[s, url], rest}]
         }]
     ];
     Cell[BoxData @ boxes, "InlineFormula", FontSize -> $inlineFontSize]
@@ -3706,9 +3713,25 @@ docPacletContext[] := If[$docPaclet === "", "", StringReplace[$docPaclet, "/" ->
    non-Private subcontext of either, via symbolInContextQ). A subpackage page whose
    Context is e.g. Wolfram`DiagrammaticComputation`Rewriting` therefore also links
    the paclet's main-context symbols - the doc-build mirror of the subpackage
-   PackageImport-ing its parent paclet at load. *)
+   PackageImport-ing its parent paclet at load. A paclet this kernel has not loaded, as when
+   another kernel evaluates its examples, defines no names here: the reference pages among
+   its sources say which symbols are its own. *)
 symbolInDocQ[name_String] := symbolInContextQ[name, $docContext] ||
-    With[{primary = docPacletContext[]}, primary =!= $docContext && symbolInContextQ[name, primary]]
+    With[{primary = docPacletContext[]}, primary =!= $docContext && symbolInContextQ[name, primary]] ||
+    ownReferencePageQ[name]
+
+(* whether the documented paclet's sources have a reference page of the name: a page of the
+   nearest docs tree around this document, or beside it, whose frontmatter names the paclet. The
+   file's name is compared too, as a file system may ignore case. *)
+ownReferencePageQ[name_String] := StringQ[$docSourceDir] && $docPaclet =!= "" && AnyTrue[
+    Select[docTreeFiles[name, referenceSourceDirectory[$docSourceDir]], FileBaseName[#] === name &],
+    Lookup[First @ extractFrontmatter[Import[#, "Text", CharacterEncoding -> "UTF-8"]], "Paclet", ""] === $docPaclet &]
+
+referenceSourceDirectory[dir_String] := SelectFirst[
+    Flatten @ Map[
+        Function[d, FileNameJoin[{d, #}] & /@ {"ReferencePages", "Symbols", "docs/en/ReferencePages", "docs/ReferencePages", "docs/Symbols"}],
+        NestList[ParentDirectory, dir, 6]],
+    DirectoryQ, None]
 
 (* === links into the paclets a paclet depends on ===
    A name the documented paclet has no page for links to the paclet that has one, among the paclets
@@ -4338,16 +4361,17 @@ resolveWebRefs[text_String] := Block[{s = text, resolveLink},
    content - a bare [Name] is left as literal text. If the name does not resolve,
    fall back to plain inline code. *)
 linkInferred[name_String] := Block[{url = inferURL[name]},
-    Which[
-        url === None, codeToInline[name],
-        (* resource notebook: the plain reference-Link ButtonBox the Function/Paclet
-           Repository templates use (FunctionResource`Information`insertButtonData) -
-           BaseStyle "Link" + the paclet:ref target kept. The doc-center typed
-           PackageLink/RefLink TemplateBox of issue #20 is doc-page-only. *)
-        resourceTemplateQ[],
-            Cell[BoxData @ ButtonBox[name, BaseStyle -> "Link", ButtonData -> url], "InlineFormula"],
-        True, Cell[BoxData @ pacletLinkBox[name, url], "InlineFormula"] (* issue #20 *)
-    ]
+    If[url === None, codeToInline[name], Cell[BoxData @ symbolLinkBox[name, url], "InlineFormula"]]
+]
+
+(* a symbol's link, alone or as the head of a code span. In a resource notebook it is the plain
+   reference-Link ButtonBox the Function/Paclet Repository templates use
+   (FunctionResource`Information`insertButtonData) - BaseStyle "Link" + the paclet:ref target
+   kept: a resource's page is made without the doc-center's PackageLink/RefLink templates
+   (issue #20), and a link made with one is left out of it. *)
+symbolLinkBox[name_String, url_String] := If[resourceTemplateQ[],
+    ButtonBox[name, BaseStyle -> "Link", ButtonData -> url],
+    pacletLinkBox[name, url]
 ]
 
 (* CommonMark parses links before emphasis - in "*Continue [*Title*](url)*"

@@ -93,7 +93,7 @@ from the Function template. The markdown maps as:
 |---|---|---|
 | `Name` (publisher-prefixed, e.g. `Wolfram/AccessibleColors`) | `Name` | title |
 | `Description` (must match `PacletInfo.wl`) | `Description` | short description |
-| `## Usage` prose | `LongDescription` | landing-page text (inline `` `code` `` templated) |
+| `## Usage` prose | `LongDescription` | landing-page text, a `Text` cell per paragraph (inline `` `code` `` templated) |
 | `## Details & Options` | `Details` | `Notes` |
 | `## Basic Examples` / `## Scope` / ... | `ExampleNotebook` | `Subsection` + `Text` + `Input`/`Output` |
 | `## Hero Image` | `HeroImage` | landing image (see below) |

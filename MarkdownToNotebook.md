@@ -1270,6 +1270,34 @@ VerificationTest[
 ]
 ```
 
+Each paragraph of that description is a Text cell of its own, so a page's usage lines stay apart. A symbol in it links as a plain `Link` button inside a code span as well as outside one, since the resource's page leaves out a link made with the documentation center's templates. The paclet's symbols are known by the reference pages among its sources, `KnownFn` here, so they link in a kernel that has not loaded the paclet; a name without a page, or with a page of another paclet, stays code. The description converts back to the same paragraphs:
+
+```wl
+VerificationTest[
+    Module[{root = FileNameJoin[{$TemporaryDirectory, CreateUUID["description-"]}], symbols, page, usage, nb, cells, back},
+        symbols = FileNameJoin[{root, "docs", "Symbols"}];
+        CreateDirectory[symbols, CreateIntermediateDirectories -> True];
+        Export[FileNameJoin[{symbols, "KnownFn.md"}], "---\nTemplate: Symbol\nName: KnownFn\nPaclet: TestPub/Described\n---\n", "Text"];
+        Export[FileNameJoin[{symbols, "OtherFn.md"}], "---\nTemplate: Symbol\nName: OtherFn\nPaclet: TestPub/Another\n---\n", "Text"];
+        page = FileNameJoin[{root, "ResourceDefinition.md"}];
+        usage = {
+            "<code>[KnownFn]()[*x*]</code> does as [KnownFn]() does.",
+            "<code>[OtherFn]()[*x*]</code> does other things.",
+            "<code>[MissingFn]()[*x*]</code> has no page."};
+        Export[page, "---\nTemplate: Paclet\nName: TestPub/Described\nContext: TestPub`Described`\nPaclet: TestPub/Described\n---\n\n## Usage\n\n" <> StringRiffle[usage, "\n\n"] <> "\n", "Text"];
+        nb = MarkdownToNotebook[page, "Evaluate" -> False];
+        cells = Cases[nb, Cell[t_TextData, "Text", ___] /; ! FreeQ[t, s_String /; StringContainsQ[s, "does as" | "other things" | "no page"]] :> t, Infinity];
+        back = NotebookToMarkdown[nb];
+        DeleteDirectory[root, DeleteContents -> True];
+        {Cases[#, ButtonBox[n_String, ___, ButtonData -> u_, ___] :> {n, u}, Infinity] & /@ cells,
+         FreeQ[cells, TemplateBox],
+         StringContainsQ[back, First[usage] <> "\n\n"]}
+    ],
+    {{{{"KnownFn", "paclet:TestPub/Described/ref/KnownFn"}, {"KnownFn", "paclet:TestPub/Described/ref/KnownFn"}}, {}, {}}, True, True},
+    TestID -> "Paclet: a description's paragraphs are cells of their own, its symbols links by the pages among the sources"
+]
+```
+
 A Paclet page that writes no example section has no Examples section at all, rather than one holding only the loading cells; one that writes examples keeps it:
 
 ```wl
