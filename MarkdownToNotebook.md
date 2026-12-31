@@ -1345,6 +1345,40 @@ VerificationTest[
 ]
 ```
 
+A Symbol, a Guide and a resource page are filled section by section, so a section the template has no place for is not in the notebook. The conversion reports it, with the page, the template, the headings and the sections the template takes. A section without content and a setup section such as `## Definition`, which is there for its code to run, are not reported:
+
+```wl
+VerificationTest[
+    Map[
+        Cases[
+            EvaluationData[MarkdownToNotebook[#, "Evaluate" -> False]]["MessagesExpressions"],
+            Hold[Message[MarkdownToNotebook::dropped, name_, template_, headings_, taken_]] :> {name, template, headings, MemberQ[taken, "basic examples" | "functions"]}
+        ] &,
+        {
+            "---\nTemplate: Symbol\nName: Foo\nContext: P`Q`\nPaclet: P/Q\n---\n\n## Definition\n\n```wl\nx = 1\n```\n\n## Usage\n\n`Foo[x]` does.\n\n## Setup\n\nInstall it.\n\n## Notes\n\n## Examples\n\n```wl\nFoo[1]\n```\n",
+            "---\nTemplate: Guide\nName: G\nPaclet: P/Q\n---\n\n## Abstract\n\nAll of it.\n\n## Agents\n\n- `Foo` does\n",
+            "---\nTemplate: Symbol\nName: Foo\nContext: P`Q`\nPaclet: P/Q\n---\n\n## Usage\n\n`Foo[x]` does.\n\n## Basic Examples\n\n```wl\nFoo[1]\n```\n",
+            "---\nTemplate: TechNote\nName: T\nPaclet: P/Q\n---\n\n## Any Heading\n\nIs shown.\n"
+        }
+    ],
+    {{{"Foo", "Symbol", {"## Setup", "## Examples"}, True}}, {{"G", "Guide", {"## Agents"}, True}}, {}, {}},
+    {MarkdownToNotebook::dropped, MarkdownToNotebook::dropped},
+    TestID -> "a section the template has no place for is reported, with its heading"
+]
+```
+
+A heading written twice continues its section, so what is under the first one stays:
+
+```wl
+VerificationTest[
+    With[{nb = MarkdownToNotebook["---\nTemplate: Symbol\nName: Foo\nContext: P`Q`\nPaclet: P/Q\n---\n\n## Scope\n\nThe first part.\n\n## Options\n\nAn option.\n\n## Scope\n\nThe second part.\n", "Evaluate" -> False]},
+        Cases[nb, Cell[TextData[{t_String} | t_String], "ExampleText", ___] :> t, Infinity]
+    ],
+    {"The first part.", "The second part.", "An option."},
+    TestID -> "a heading written twice continues its section"
+]
+```
+
 A `#| annotation:` directive reconstructs a real "Annotate" annotation on its cell: the cell regains the `"TextAnnotation"` CellTag, a `CellFrameLabels` note (its date prefix kept verbatim) whose Edit/Delete chrome matches the shape `DocumentationTools`AnnotationRemove` looks for, a `CellID` (the Edit button's `GenerateAnnotationDialog` aborts without one), and a non-empty `LastAnnotator` name - so a round-tripped annotation stays a removable, editable annotation rather than an orphan note:
 
 ```wl

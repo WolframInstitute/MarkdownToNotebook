@@ -108,6 +108,9 @@ MarkdownToNotebook::evaluator =
 MarkdownToNotebook::section =
     "`1`, under \"`2`\": `3` have no value here, since only an earlier section defines them and the evaluation starts afresh at each heading. Define them in this section or under an \"Initialization\" heading; a page written as one narrative, such as a tutorial, takes \"EvaluateSeparator\" -> None.";
 
+MarkdownToNotebook::dropped =
+    "`1`: the `2` template has no place for `3`, so nothing under it is in the notebook. The sections it takes are `4`.";
+
 mdSep = "\n(*--cell--*)\n"
 
 (* === frontmatter === *)
@@ -803,7 +806,8 @@ sectionsFrom[blocks_List] := Block[{step, init},
                cell the section produces (e.g. the first Notes cell). Directives that
                only make sense on a code cell (eval / file / ...) are not carried. *)
             With[{k = sectionKey[b["Text"]]},
-                <|"key" -> k, "acc" -> Append[state["acc"], k -> {}],
+                (* a heading written twice continues its section *)
+                <|"key" -> k, "acc" -> Append[state["acc"], k -> Lookup[state["acc"], k, {}]],
                   "pend" -> KeyTake[Lookup[b, "Options", <||>], {"style", "tags", "annotation"}]|>]
         ,
         state["key"] === "",
@@ -820,6 +824,24 @@ sectionsFrom[blocks_List] := Block[{step, init},
               "pend" -> <||>|>
     ];
     Fold[step, init, blocks]["acc"]
+]
+
+(* the blocks of a section, by its key. Every builder that fills a page section by section reads
+   them here, so $sectionsTaken holds the keys the page has a place for (see droppedHeadings). *)
+$sectionsTaken = {}
+sectionContent[sections_, key_String] := (
+    $sectionsTaken = DeleteDuplicates[Append[$sectionsTaken, key]];
+    Lookup[sections, key, {}]
+)
+
+(* the headings, as written, of the sections with content that the page's builder did not read. A
+   builder that read none walks the blocks instead and shows them all; a setup section is there for
+   its code to run. *)
+droppedHeadings[blocks_List, sections_, taken_List] := If[ taken === {}, {},
+    DeleteDuplicates @ Cases[blocks,
+        b_ /; b["Type"] === "Heading" && b["Level"] <= 2 && ! $setupHeadingQ[b] && ! MemberQ[taken, sectionKey[b["Text"]]] &&
+            AnyTrue[Lookup[sections, sectionKey[b["Text"]], {}], #["Type"] =!= "Separator" &] :>
+        StringRepeat["#", b["Level"]] <> " " <> b["Text"]]
 ]
 
 (* "#| boxes: true" reads the cell content as a literal box expression
@@ -871,7 +893,7 @@ nonExecutableCell[b_] := applyTypeset[b, applyCellMeta[
     Lookup[b, "Options", <||>]
 ]]
 
-sectionCells[sections_, key_] := Cases[Lookup[sections, key, {}], b_ /; executableQ[b]]
+sectionCells[sections_, key_] := Cases[sectionContent[sections, key], b_ /; executableQ[b]]
 
 sectionCode[sections_, key_] := StringRiffle[#["Code"] & /@ sectionCells[sections, key], "\n\n"]
 
@@ -881,7 +903,7 @@ sectionCode[sections_, key_] := StringRiffle[#["Code"] & /@ sectionCells[section
    legacy backtick-stripping done here used to defend a plain-string cell
    path that no longer exists. *)
 sectionText[sections_, key_] := StringRiffle[
-    Cases[Lookup[sections, key, {}], b_ /; b["Type"] === "Prose" :> b["Text"]],
+    Cases[sectionContent[sections, key], b_ /; b["Type"] === "Prose" :> b["Text"]],
     " "
 ]
 
@@ -2242,7 +2264,7 @@ applyDocFlag[nb_, _] := nb
    function's definition. Any prose the author wrote in the "## Definition" section
    is kept as Text cells ahead of the code so it survives the notebook round-trip. *)
 functionSlot[opts_, defCode_String, sections_ : <||>] := Block[
-    {proseCells = proseBlockCells[Cases[Lookup[sections, "definition", {}], b_ /; b["Type"] === "Prose"]],
+    {proseCells = proseBlockCells[Cases[sectionContent[sections, "definition"], b_ /; b["Type"] === "Prose"]],
      codeCells},
     codeCells = If[defCode === "", {},
         {Cell[BoxData[defCode], "Code", CellTags -> {"DefaultContent"}, InitializationCell -> True]}];
@@ -2256,7 +2278,7 @@ functionSlot[opts_, defCode_String, sections_ : <||>] := Block[
    becomes an Input cell carrying the "DefaultContent" tag the scraper needs. *)
 codeBlockQ[b_] := b["Type"] === "Code" && MemberQ[{"wl", "wolfram", "mathematica"}, b["Lang"]]
 
-contentSlot[opts_, sections_] := Block[{cells = Cases[Lookup[sections, "content", {}], b_ /; codeBlockQ[b]]},
+contentSlot[opts_, sections_] := Block[{cells = Cases[sectionContent[sections, "content"], b_ /; codeBlockQ[b]]},
     If[ cells === {},
         slotDefault[opts],
         Map[contentCell, cells]
@@ -2282,10 +2304,10 @@ contentCell[b_] := If[
    with "DefaultContent" so the resource scraper picks it up. *)
 
 (* Pull the first executable WL block from a section, or Missing[] if none. *)
-firstCodeOf[sections_, key_] := FirstCase[Lookup[sections, key, {}], b_ /; codeBlockQ[b], Missing[]]
+firstCodeOf[sections_, key_] := FirstCase[sectionContent[sections, key], b_ /; codeBlockQ[b], Missing[]]
 
 (* All executable WL blocks in a section, in order. *)
-allCodeOf[sections_, key_] := Cases[Lookup[sections, key, {}], b_ /; codeBlockQ[b]]
+allCodeOf[sections_, key_] := Cases[sectionContent[sections, key], b_ /; codeBlockQ[b]]
 
 (* Cell metadata carried by a block's #| directives (attachDirectives put them in
    "Options"): "#| style: S" overrides the cell's inferred style, "#| tags: a, b"
@@ -2419,7 +2441,7 @@ multiCodeSlot[opts_, sections_, key_String] := Block[{cells = allCodeOf[sections
    ReferenceCells in the Demonstration template, and PromptTemplate in the
    Prompt template (whose body is plain prose). *)
 proseSectionSlot[opts_, sections_, key_String, style_String : "Text"] := Block[{cells},
-    cells = proseBlockCells[Lookup[sections, key, {}], style];
+    cells = proseBlockCells[sectionContent[sections, key], style];
     If[cells === {}, slotDefault[opts], cells]
 ]
 
@@ -2678,7 +2700,7 @@ usageLineItems[{None, text_String}] := inlineTextData[StringTrim[text]]
 usageLines[sections_] := Flatten[
     Map[
         Function[t, Replace[usageStatement[t], {} :> {{None, t}}]],
-        Cases[Lookup[sections, "usage", {}], b_ /; b["Type"] === "Prose" :> b["Text"]]
+        Cases[sectionContent[sections, "usage"], b_ /; b["Type"] === "Prose" :> b["Text"]]
     ],
     1
 ]
@@ -2719,7 +2741,7 @@ usageSlot[opts_, sections_] := Block[{cells = Catenate @ Map[
                 Catenate[usagePair /@ Replace[usageStatement[b["Text"]], {} :> {{None, b["Text"]}}]],
             commentQuoteQ[b], commentCells[b],
             True, {}]],
-        Lookup[sections, "usage", {}]]},
+        sectionContent[sections, "usage"]]},
     If[ FreeQ[cells, Cell[_, "UsageInputs" | "UsageDescription", ___]], Return[slotDefault[opts]] ];
     {Cell[CellGroupData[cells, Open]]}
 ]
@@ -2872,7 +2894,7 @@ detailsCells[sections_, headingStyle_String : "Subsubsection"] := Catenate @ Map
        silently dropped (issue #8). A standalone "## Options" is deliberately
        NOT included - in a Symbol page it is an example section (it is in
        $resourceExampleOrder), so pulling it here would duplicate it. *)
-    Join @@ Lookup[sections, sectionKey /@ {"Details & Options", "Details"}, {}]
+    Join @@ Map[sectionContent[sections, sectionKey[#]] &, {"Details & Options", "Details"}]
 ]
 
 notesSlot[opts_, sections_] := With[{cells = detailsCells[sections]},
@@ -2892,7 +2914,7 @@ functionEssayCells[sections_] := Catenate @ Map[
         "MathBlock", {mathBlockCell[block["Text"]]},
         _, {}
     ], block],
-    Join @@ Lookup[sections, sectionKey /@ {"Background & Context", "Background"}, {}]
+    Join @@ Map[sectionContent[sections, sectionKey[#]] &, {"Background & Context", "Background"}]
 ]
 
 (* the essay as a TOP-LEVEL "Function Essay" section group, the one shape
@@ -2957,7 +2979,7 @@ heroSlot[opts_, sections_] := Block[{cells = sectionCells[sections, "hero image"
    and what is expected - rather than relying on an Input/Output pair the
    scraper would otherwise infer the assertion from. *)
 testsSlot[opts_, sections_] := Block[
-    {cells = Cases[Lookup[sections, "tests", {}], b_ /; codeBlockQ[b]]},
+    {cells = Cases[sectionContent[sections, "tests"], b_ /; codeBlockQ[b]]},
     If[ cells === {}, Return[slotDefault[opts]] ];
     Map[
         Cell[BoxData[inputBoxes[#["Code"]]], "Input", CellTags -> {"DefaultContent"}] &,
@@ -2978,7 +3000,7 @@ $resourceExampleOrder = {"basic examples", "scope", "scope and additional elemen
 (* one example section as a Subsection group: heading + content, or a Closed
    heading-only group when the section is absent from the markdown. *)
 exampleSubsectionGroup[sections_, key_] := With[{
-        content = exampleContent[Lookup[sections, key, {}], "Text"],
+        content = exampleContent[sectionContent[sections, key], "Text"],
         title = Cell[Lookup[$exampleTitle, key, Capitalize[key]], "Subsection"]},
     If[ content === {},
         Cell[CellGroupData[{title}, Closed]],
@@ -2991,10 +3013,8 @@ examplesSlot[opts_, sections_] := Block[{body},
        natural shape for an Example Repository resource, whose template has one
        Examples slot rather than the Function template's named example sections);
        fill the slot with that section's content directly, no subsection wrapper. *)
-    If[ KeyExistsQ[sections, "examples"],
-        body = exampleContent[Lookup[sections, "examples", {}], "Text"];
-        If[body =!= {}, Return[body]]
-    ];
+    body = exampleContent[sectionContent[sections, "examples"], "Text"];
+    If[body =!= {}, Return[body]];
     exampleSubsectionGroup[sections, #] & /@ $resourceExampleOrder
 ]
 
@@ -3072,7 +3092,7 @@ exampleContent[sectionBlocks_, textStyle_String] := Block[{counter = 0, chunks =
 ]
 
 (* whether a Paclet page writes any example section *)
-pacletExamplesQ[sections_] := AnyTrue[$resourceExampleOrder, exampleContent[Lookup[sections, #, {}], "Text"] =!= {} &]
+pacletExamplesQ[sections_] := AnyTrue[$resourceExampleOrder, exampleContent[sectionContent[sections, #], "Text"] =!= {} &]
 
 (* Paclet "ExampleNotebook" slot: unlike the Function template's "Examples" slot,
    the example sub-sections are literal Subsection/Text/Input/Output cells (not a
@@ -3088,7 +3108,7 @@ exampleNotebookSlot[opts_, sections_] := Block[{def = slotDefault[opts], initGro
        subsections the generic Function template scaffolds. The ExampleInitialization group
        (PacletDirectoryLoad + Needs) is kept as the first surviving section's lead-in, or on its
        own when no example section has content. *)
-    keys = Select[$resourceExampleOrder, exampleContent[Lookup[sections, #, {}], "Text"] =!= {} &];
+    keys = Select[$resourceExampleOrder, exampleContent[sectionContent[sections, #], "Text"] =!= {} &];
     groups = exampleSubsectionGroup[sections, #] & /@ keys;
     (* the initialization group and the example groups are siblings inside the Examples
        section, as the stock template has them: a group headed by another group is no group to
@@ -3533,7 +3553,7 @@ linkRowCell[names_List, style_String, paclet_String, kind_String] := Cell[
 
 (* prose of a section without stripping inline-code backticks: its paragraphs, and all of them
    as one text *)
-sectionParagraphs[sections_, key_] := Cases[Lookup[sections, key, {}],
+sectionParagraphs[sections_, key_] := Cases[sectionContent[sections, key],
     b_ /; b["Type"] === "Prose" && StringTrim[b["Text"]] =!= "" :> b["Text"]]
 rawSectionText[sections_, key_] := StringRiffle[sectionParagraphs[sections, key], " "]
 
@@ -4730,8 +4750,8 @@ extendedExampleCells[sectionBlocks_] := exampleContent[sectionBlocks, "ExampleTe
    XXXX strip in symbolNotebook), so a kept-empty section is just its heading. *)
 fillExtendedExamples[nb_, sections_] := Block[{content},
     content = Association @ Map[
-        $extendedTitles[#] -> extendedExampleCells[Lookup[sections, #, {}]] &,
-        Select[Keys[$extendedTitles], KeyExistsQ[sections, #] &]
+        $extendedTitles[#] -> extendedExampleCells[sectionContent[sections, #]] &,
+        Keys[$extendedTitles]
     ];
     content = Select[content, # =!= {} &];
     nb /. {
@@ -4808,7 +4828,7 @@ symbolNotebook[data_] := Block[{meta = data["meta"], sections = data["sections"]
        exampleContent; the Symbol template's Basic Examples slot used to
        flatten via rawSectionText + docExampleCells, which dropped all
        of that structure (see issue #3). *)
-    basicCells = exampleContent[Lookup[sections, "basic examples", {}], "ExampleText"];
+    basicCells = exampleContent[sectionContent[sections, "basic examples"], "ExampleText"];
     (* the base template leaves PrimaryExamplesSection empty for the author;
        insert the basic examples right after its header *)
     If[ basicCells =!= {},
@@ -5044,7 +5064,7 @@ guideIndexCell[item_String] := With[{m = guideLinkLeading[item]},
 guideIndexCells[sections_, paclet_String] := If[paclet === "", {},
     Catenate @ Map[
         b |-> If[b["Type"] === "List", Catenate[guideIndexCell /@ b["Items"]], {}],
-        Lookup[sections, "guides", {}]
+        sectionContent[sections, "guides"]
     ]
 ]
 
@@ -5063,7 +5083,7 @@ guideIndexCells[sections_, paclet_String] := If[paclet === "", {},
    A bare Functions section with no "###" groups still produces one flat run of
    GuideText cells directly under the Functions section, same as before. *)
 guideFunctionCells[sections_, paclet_String] := Block[{out = {}, cur = {}, head = None, blocks, flush},
-    blocks = Lookup[sections, "functions", {}];
+    blocks = sectionContent[sections, "functions"];
     If[ paclet === "", Return[{}] ];
     flush[] := If[head === None,
         out = Join[out, cur],
@@ -5092,7 +5112,7 @@ guideNotebook[data_] := Block[{meta = data["meta"], sections = data["sections"],
        fall back to Name ("CategoryTheory") only when no Title is given. *)
     title = Lookup[meta, "Title", Lookup[meta, "Name", ""]];
     paclet = Lookup[meta, "Paclet", ""];
-    abstract = Cases[Lookup[sections, "abstract", {}], b_ /; b["Type"] === "Prose" :> b["Text"]];
+    abstract = Cases[sectionContent[sections, "abstract"], b_ /; b["Type"] === "Prose" :> b["Text"]];
     If[ abstract === {}, abstract = {Lookup[meta, "Description", ""]} ];
     nb = fillDocString[nb, "GuideTitle", title];
     nb = fillDocParagraphs[nb, "GuideAbstract", abstract];
@@ -7613,7 +7633,11 @@ MarkdownToNotebook[file_String, spec : (_String | Automatic) : Automatic, opts :
     sections = sectionsFrom[blocks];
     defCode = StringRiffle[#["Code"] & /@ sectionCells[sections, "definition"], "\n\n"];
     data = <|"meta" -> meta, "blocks" -> blocks, "sections" -> sections, "defCode" -> defCode|>;
-    filled = applyDocFlag[buildNotebook[tmplName, data], Lookup[meta, "Flag", ""]];
+    Block[{$sectionsTaken = {}},
+        filled = applyDocFlag[buildNotebook[tmplName, data], Lookup[meta, "Flag", ""]];
+        With[{dropped = droppedHeadings[blocks, sections, $sectionsTaken]},
+            If[dropped =!= {}, Message[MarkdownToNotebook::dropped, cacheDocName, tmplName, dropped, $sectionsTaken]]]
+    ];
     If[preserveSource, filled = withMarkdownSource[filled, text, tmplName]];
     (* assign deterministic CellIDs / ExpressionUUIDs last, so it also covers any
        cell added by withMarkdownSource *)

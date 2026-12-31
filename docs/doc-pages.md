@@ -263,6 +263,13 @@ title (an `InterpretationBox` counter cell that resets the `In[]`/`Out[]`
 numbering), wrapped in a `CellGroupData` with the section's prose, examples and
 tables. Sections with no content are dropped (built pages omit empty sections).
 
+A section the template has no place for, such as `## Setup` or `## Examples` on a
+Symbol page, is not in the notebook, and the conversion reports it with
+`MarkdownToNotebook::dropped`: the page, the headings, and the sections the
+template takes. The same goes for a Guide and for the resource notebooks; a
+tutorial or an essay shows every heading. A heading written twice continues its
+section.
+
 ## Guide
 
 ![Guide page](images/guide-page.png)
@@ -304,6 +311,10 @@ An item may lead with several comma-separated symbols
 (`- `` `A` ``, `` `B` ``, `` `C` `` description`) — each becomes its own chip and
 the ` — ` separator lands after the last one, so a single line can cover a group
 of related symbols (e.g. a family of `…Q` predicates).
+
+Groups of functions are `###` headings under `## Functions`, each a
+`GuideFunctionsSubsection`. A group written as a `##` heading of its own is not in
+the guide, and the conversion reports it (`MarkdownToNotebook::dropped`).
 
 ## TechNote (Tutorial)
 
