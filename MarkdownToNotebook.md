@@ -1461,6 +1461,33 @@ VerificationTest[
 ]
 ```
 
+The public subcontexts of a page's contexts are on the examples' path, and the internal ones, ``Private` `` and a structured package's ``PackageScope` `` and ``PackagePrivate` ``, are not, as after a reader's own `Needs`. A helper a page defines is then the page's own, and the paclet's internal function of the same name keeps its definition:
+
+```wl
+VerificationTest[
+    ScopeProbe`Sub`shown[x_] := {"public", x};
+    ScopeProbe`PackageScope`helper[x_] := "internal";
+    ScopeProbe`File`PackagePrivate`other[x_] := "internal";
+    With[{nb = MarkdownToNotebook["---\nTemplate: TechNote\nContext: ScopeProbe`\n---\n\n## A\n\n```wl\nhelper[x_] := \"page\"; other[x_] := \"page\";\n```\n\n```wl\nStringRiffle[Flatten[{helper[1], other[1], shown[\"seen\"]}], \"+\"]\n```\n", "UseCache" -> False]},
+        {! FreeQ[nb, s_String /; StringContainsQ[s, "page+page+public+seen"]],
+            ScopeProbe`PackageScope`helper[1], ScopeProbe`File`PackagePrivate`other[1]}
+    ],
+    {True, "internal", "internal"},
+    TestID -> "ContextPath: a page's helper leaves the paclet's internal function of that name alone"
+]
+```
+
+A name only an internal context defines has no page, so it is no link:
+
+```wl
+VerificationTest[
+    LinkProbe`Sub`Shown; LinkProbe`PackageScope`Hidden; LinkProbe`TeXPrivate`Buried;
+    symbolInContextQ[#, "LinkProbe`"] & /@ {"Shown", "Hidden", "Buried"},
+    {True, False, False},
+    TestID -> "Symbol links: a name of an internal context is not a documented symbol"
+]
+```
+
 A computational essay is a finished notebook on `Default.nb`, which has every style it uses, in the converter's appearance: none of the official template's resource `TaggingRules`, and no docked authoring toolbar:
 
 ```wl

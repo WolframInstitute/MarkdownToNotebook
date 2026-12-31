@@ -1472,22 +1472,28 @@ preloadContextPath[ctxPath_List] := (
        loaded the Needs above is a no-op and the example evaluator's
        Block-scoped $ContextPath never sees them - so bare documented names
        would parse into the private example context and stay unevaluated.
-       Put every non-Private subcontext of the requested contexts on the path
-       explicitly. A context is a private-implementation context when its final
-       segment ends in "Private" - test the whole string with StringEndsQ so
-       this catches BOTH the conventional `Foo`Private`` and the named
-       `Foo`BarPrivate`` forms (a paclet that keeps LaTeX internals in
-       `Foo`LaTeXPrivate`` must not have that context leak onto the example
-       path, or its scoped temporaries - a$, b$ from a Function[{a,b},...] -
-       become visible and fire spurious General::shdw when a cell evaluates). *)
+       Put every public subcontext of the requested contexts on the path
+       explicitly. An internal one (see internalContextQ) stays off it, as it
+       does after a reader's own Needs: a page that defines a helper of its own
+       would otherwise redefine the paclet's internal function of that name, for
+       itself and for every later page on this kernel, and scoped temporaries
+       (a$, b$ from a Function[{a,b},...]) would fire spurious General::shdw.
+       An internal context the page itself names stays on the path. *)
     $ContextPath = DeleteDuplicates @ Join[
         $ContextPath,
         Flatten @ Map[
-            Function[ctx, Select[Contexts[ctx <> "*"], ! StringEndsQ[#, "Private`"] &]],
+            Function[ctx, Select[Contexts[ctx <> "*"], ! internalContextQ[#, ctx] &]],
             DeleteCases[ctxPath, "System`"]
         ]
     ]
 )
+
+(* whether a subcontext of base holds a paclet's internals: a segment below base ends
+   in "Private", which covers `Foo`Private``, a named `Foo`LaTeXPrivate`` and a
+   structured package's `Foo`File`PackagePrivate``, or in "PackageScope", where a
+   structured package keeps the symbols its files share. *)
+internalContextQ[ctx_String, base_String] :=
+    AnyTrue[StringSplit[StringDelete[ctx, StartOfString ~~ base], "`"], StringEndsQ["Private" | "PackageScope"]]
 
 (* Install a one-symbol forwarding alias in the per-doc context so example
    cells in a self-referential document can call MarkdownToNotebook
@@ -3693,15 +3699,15 @@ codeInlineCell[inner_String] := Block[{sig, head, url, boxes, unescaped},
 
 (* A paclet's public symbols may live in subcontexts of its primary context
    (an umbrella context whose loader only pushes the subpackages onto
-   $ContextPath), so a documented name also counts when a non-Private
-   subcontext of ctx defines it - e.g.
+   $ContextPath), so a documented name also counts when a public
+   subcontext of ctx (see internalContextQ) defines it - e.g.
    Wolfram`DiagrammaticComputation`Diagram`Diagram for
    ctx = Wolfram`DiagrammaticComputation` and name = Diagram. *)
 symbolInContextQ[name_String, ctx_String] := ctx =!= "" &&
     StringMatchQ[name, (LetterCharacter | "$") ~~ (WordCharacter | "$") ...] &&
     Quiet[
         Names[ctx <> name] =!= {} ||
-        AnyTrue[Names[ctx <> "*`" <> name], ! StringContainsQ[#, "`Private`"] &]
+        AnyTrue[Names[ctx <> "*`" <> name], ! internalContextQ[Context[#], ctx] &]
     ]
 
 (* the paclet's primary context derived from its name, e.g.
@@ -3710,7 +3716,7 @@ docPacletContext[] := If[$docPaclet === "", "", StringReplace[$docPaclet, "/" ->
 
 (* whether a bare name is a documented symbol of THIS paclet: it counts when it
    resolves in the document's own Context or in the paclet's primary context (or a
-   non-Private subcontext of either, via symbolInContextQ). A subpackage page whose
+   public subcontext of either, via symbolInContextQ). A subpackage page whose
    Context is e.g. Wolfram`DiagrammaticComputation`Rewriting` therefore also links
    the paclet's main-context symbols - the doc-build mirror of the subpackage
    PackageImport-ing its parent paclet at load. A paclet this kernel has not loaded, as when
